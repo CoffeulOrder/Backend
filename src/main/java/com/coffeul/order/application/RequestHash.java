@@ -19,19 +19,31 @@ final class RequestHash {
 
     static String of(OrderCreateRequest request) {
         // 빈 요청사항 자리와 구분자는 유지해 기존의 메모 없는 주문 해시와 호환한다.
-        return of(request, null);
+        return of(request, null, request.fulfillmentType());
     }
 
     static boolean matches(OrderCreateRequest request, Order order) {
         if (order.getRequestHash().equals(of(request))) {
             return true;
         }
-        // 과거 주문은 저장된 메모로만 이전 해시를 재구성한다. 새 입력은 멱등성에 영향을 주지 않는다.
-        return order.getRequestMemo() != null
-                && order.getRequestHash().equals(of(request, order.getRequestMemo()));
+        String storedMemo = order.getRequestMemo();
+        if (storedMemo == null) {
+            return false;
+        }
+        String legacyType = Order.fulfillmentTypeFromLegacyMemo(storedMemo);
+        if (legacyType != null) {
+            if (!legacyType.equals(order.getFulfillmentType())
+                    || (request.fulfillmentType() != null && !legacyType.equals(request.fulfillmentType()))) {
+                return false;
+            }
+            // 구 주문 해시에는 전용 필드가 없었다. 저장된 원문 태그로만 검증하고 DB 값은 바꾸지 않는다.
+            return order.getRequestHash().equals(of(request, storedMemo, null));
+        }
+        // 자유 메모는 저장된 옛 값으로만 검증한다. 새 수령방법 추가·변경까지 허용하지 않는다.
+        return order.getRequestHash().equals(of(request, storedMemo, request.fulfillmentType()));
     }
 
-    private static String of(OrderCreateRequest request, String legacyMemo) {
+    private static String of(OrderCreateRequest request, String legacyMemo, String fulfillmentType) {
         String canonical = request.storeId() + "|"
                 + request.items().stream()
                         .map(i -> i.menuId() + ":" + i.quantity() + ":"
@@ -40,8 +52,8 @@ final class RequestHash {
                         .collect(Collectors.joining(";"))
                 + "|" + (legacyMemo == null ? "" : legacyMemo)
                 + "|" + request.withdrawalLimitAgreed();
-        if (request.fulfillmentType() != null) {
-            canonical += "|" + request.fulfillmentType();
+        if (fulfillmentType != null) {
+            canonical += "|" + fulfillmentType;
         }
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

@@ -211,7 +211,19 @@ public class Order {
     }
 
     public String getFulfillmentType() {
-        return fulfillmentType;
+        return fulfillmentType == null ? fulfillmentTypeFromLegacyMemo(requestMemo) : fulfillmentType;
+    }
+
+    /** 과거 Android가 전용으로 보낸 두 태그만 읽는다. 자유 문장·부분 문자열로는 추정하지 않는다. */
+    public static String fulfillmentTypeFromLegacyMemo(String memo) {
+        if (memo == null) {
+            return null;
+        }
+        return switch (memo.strip()) {
+            case "[매장 섭취]" -> FULFILLMENT_DINE_IN;
+            case "[테이크아웃]" -> FULFILLMENT_TAKEOUT;
+            default -> null;
+        };
     }
 
     public Instant getAcceptedAt() {
@@ -317,14 +329,14 @@ public class Order {
 
     public boolean isRequestTimeoutDue(Instant now) {
         return STATUS_REQUESTED.equals(status) && placedAt != null
-                && !placedAt.plus(Duration.ofMinutes(10)).isAfter(now);
+                && !placedAt.plus(Duration.ofMinutes(5)).isAfter(now);
     }
 
-    /** 접수 후 10분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
+    /** 접수 후 5분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
     public void autoCancelRequested(Instant now) {
         requireStatus(STATUS_REQUESTED);
         if (!isRequestTimeoutDue(now)) {
-            throw new IllegalArgumentException("접수 대기 10분이 지나지 않았다.");
+            throw new IllegalArgumentException("접수 대기 5분이 지나지 않았다.");
         }
         status = STATUS_AUTO_CANCELED;
         autoCanceledAt = now;

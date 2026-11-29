@@ -79,7 +79,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     private static final String TEST_PASSWORD = "testPassword123!";
     private static final String STORE = "store-request-timeout-test";
     private static final String CHANNEL = "channel-request-timeout-test";
-    private static final String TIMEOUT_REASON = "접수 대기 10분 초과";
+    private static final String TIMEOUT_REASON = "접수 대기 5분 초과";
     private static final int AMOUNT = 4000;
 
     @Autowired private JdbcTemplate jdbc;
@@ -140,7 +140,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     static Stream<Arguments> cutoffCases() {
-        Instant cutoff = NOW.minusSeconds(600);
+        Instant cutoff = NOW.minusSeconds(300);
         return Stream.of(
                 Arguments.of("oneMicrosecondBeforeDeadline", cutoff.plusNanos(1000), false),
                 Arguments.of("exactDeadline", cutoff, true),
@@ -149,7 +149,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("cutoffCases")
-    void timeoutUsesAnInclusiveTenMinuteBoundary(String label, Instant placedAt, boolean expected) {
+    void timeoutUsesAnInclusiveFiveMinuteBoundary(String label, Instant placedAt, boolean expected) {
         long orderId = approvedOrder("REQUESTED", placedAt);
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).as(label).isEqualTo(expected);
         assertThat(orderStatus(orderId)).isEqualTo(expected ? "AUTO_CANCELED" : "REQUESTED");
@@ -163,12 +163,28 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void batchUsesTheFiveMinuteCutoffAndPreservesYoungerRequests() {
+        Instant cutoff = NOW.minusSeconds(300);
+        long beforeDeadline = approvedOrder("REQUESTED", cutoff.plusNanos(1000));
+        long atDeadline = approvedOrder("REQUESTED", cutoff);
+        long afterDeadline = approvedOrder("REQUESTED", cutoff.minusNanos(1000));
+
+        assertThat(job.cancelOverdue(NOW)).isEqualTo(2);
+        assertThat(orderStatus(beforeDeadline)).isEqualTo("REQUESTED");
+        assertThat(refundCount(beforeDeadline)).isZero();
+        assertThat(autoHistoryCount(beforeDeadline)).isZero();
+        assertAutoCanceled(atDeadline);
+        assertAutoCanceled(afterDeadline);
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void timeoutMeasuresPlacedAtRatherThanCreationOrPaymentExpiry() {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(599));
-        fixtures.setOrderTimes(orderId, NOW.minusSeconds(3600), NOW.minusSeconds(599));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(299));
+        fixtures.setOrderTimes(orderId, NOW.minusSeconds(3600), NOW.minusSeconds(299));
         fixtures.ageOrderExpiresAt(orderId, NOW.minusSeconds(1800));
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).isFalse();
-        fixtures.setOrderTimes(orderId, NOW.minusSeconds(5), NOW.minusSeconds(600));
+        fixtures.setOrderTimes(orderId, NOW.minusSeconds(5), NOW.minusSeconds(300));
         fixtures.ageOrderExpiresAt(orderId, NOW.plusSeconds(3600));
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).isTrue();
         assertAutoCanceled(orderId);
@@ -187,7 +203,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void disabledScheduledEntryDoesNotTouchOverdueOrders() {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         job.scheduledRun();
         assertThat(orderStatus(orderId)).isEqualTo("REQUESTED");
         assertThat(refundCount(orderId)).isZero();
@@ -195,13 +211,13 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void repeatedAndConcurrentWorkersCreateOneTransitionAndOneRefund() throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         List<Callable<Boolean>> tasks = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             tasks.add(() -> timeout.cancelIfOverdue(orderId, NOW));
         }
         assertThat(runConcurrently(tasks).stream().filter(Boolean::booleanValue).count()).isEqualTo(1);
-        assertThat(timeout.cancelIfOverdue(orderId, NOW.plusSeconds(600))).isFalse();
+        assertThat(timeout.cancelIfOverdue(orderId, NOW.plusSeconds(300))).isFalse();
         assertAutoCanceled(orderId);
         assertThat(autoHistoryCount(orderId)).isEqualTo(1);
         verifyNoInteractions(client);
@@ -209,7 +225,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void concurrentBatchesDoNotDuplicateTheRefund() throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         List<Integer> results = runConcurrently(List.of(() -> job.cancelOverdue(NOW), () -> job.cancelOverdue(NOW)));
         assertThat(results.stream().mapToInt(Integer::intValue).sum()).isEqualTo(1);
         assertThat(job.cancelOverdue(NOW)).isZero();
@@ -219,7 +235,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"accept", "cancel", "reject"})
     void racingCustomerOrStaffActionAndTimeoutCommitOnlyOneOutcome(String action) throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         List<Integer> responses = runConcurrently(List.of(
                 () -> timeout.cancelIfOverdue(orderId, NOW) ? 200 : 409,
                 () -> compete(orderId, action).andReturn().getResponse().getStatus()));
@@ -245,7 +261,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void refundPersistenceFailureRollsBackOrderTimeAndHistoryThenAllowsRetry() {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         PaymentCancellationApi target = AopTestUtils.getUltimateTargetObject(cancellations);
         doAnswer(invocation -> {
             invocation.callRealMethod();
@@ -264,8 +280,8 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void batchContinuesAfterOneOrderCannotPersistItsRefund() {
-        long failedOrder = approvedOrder("REQUESTED", NOW.minusSeconds(700));
-        long nextOrder = approvedOrder("REQUESTED", NOW.minusSeconds(650));
+        long failedOrder = approvedOrder("REQUESTED", NOW.minusSeconds(400));
+        long nextOrder = approvedOrder("REQUESTED", NOW.minusSeconds(350));
         PaymentCancellationApi target = AopTestUtils.getUltimateTargetObject(cancellations);
         doThrow(new BusinessException(PaymentErrorCode.SETUP_NOT_READY)).when(target)
                 .requestOrderRequestTimeout(failedOrder, AMOUNT);
@@ -282,10 +298,10 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void batchCursorPassesFailedPagesAndEqualPlacedTimesWithoutStarvingLaterOrders() {
-        long firstFailure = approvedOrder("REQUESTED", NOW.minusSeconds(600));
-        long secondFailure = approvedOrder("REQUESTED", NOW.minusSeconds(600));
-        long thirdOrder = approvedOrder("REQUESTED", NOW.minusSeconds(600));
-        long fourthOrder = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long firstFailure = approvedOrder("REQUESTED", NOW.minusSeconds(300));
+        long secondFailure = approvedOrder("REQUESTED", NOW.minusSeconds(300));
+        long thirdOrder = approvedOrder("REQUESTED", NOW.minusSeconds(300));
+        long fourthOrder = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         PaymentCancellationApi target = AopTestUtils.getUltimateTargetObject(cancellations);
         doThrow(new BusinessException(PaymentErrorCode.SETUP_NOT_READY)).when(target)
                 .requestOrderRequestTimeout(firstFailure, AMOUNT);
@@ -305,7 +321,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void transientAndPendingProviderResultsRetryWithTheSameIdempotencyKeyUntilSuccess() {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).isTrue();
         when(client.cancelFullPayment(any(), anyString(), eq("ADMIN"), eq(TIMEOUT_REASON)))
                 .thenAnswer(invocation -> {
@@ -338,7 +354,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void permanentRefundFailureStaysVisibleWithoutReopeningOrDuplicatingTheOrder() throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         timeout.cancelIfOverdue(orderId, NOW);
         when(client.cancelFullPayment(any(), anyString(), eq("ADMIN"), eq(TIMEOUT_REASON)))
                 .thenThrow(new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH));
@@ -355,7 +371,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void customerAndStaffQueriesDistinguishAutomaticAndCustomerCancellation() throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         long customerCanceled = fixtures.createOrder(memberId, storeId, schoolId, "CANCELED");
         fixtures.setOrderEventTime(customerCanceled, "canceled_at", NOW.minusSeconds(30));
         timeout.cancelIfOverdue(orderId, NOW);
@@ -394,7 +410,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void automaticCancellationReleasesActiveOrderAndWithdrawalBlocking() throws Exception {
-        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(600));
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(300));
         assertThat(queries.countActiveOrders(memberId)).isEqualTo(1);
         withdraw().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("U005"));
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).isTrue();
@@ -418,7 +434,7 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
                         + "amount,status,approved_at,confirm_idempotency_key,portone_store_id,portone_channel_key) "
                         + "VALUES (?,?,?,'INICIS_V2',1,?,?,?,'APPROVED',?,?,?,?)",
                 orderId, storeId, merchantPgId, reference, "test-transaction-" + UUID.randomUUID(), AMOUNT,
-                NOW.minusSeconds(601), UUID.randomUUID().toString(), STORE, CHANNEL);
+                NOW.minusSeconds(301), UUID.randomUUID().toString(), STORE, CHANNEL);
         return orderId;
     }
 

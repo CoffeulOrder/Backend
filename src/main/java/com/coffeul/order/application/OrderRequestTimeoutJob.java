@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
-/** 10분 경과부터 주기적으로 처리한다. 건별 실패는 다음 주기에 재시도하며 나머지 주문을 막지 않는다. */
+/** 5분 경과부터 주기적으로 처리한다. 건별 실패는 다음 주기에 재시도하며 나머지 주문을 막지 않는다. */
 @Component
 public class OrderRequestTimeoutJob {
 
@@ -52,7 +52,7 @@ public class OrderRequestTimeoutJob {
 
     public int cancelOverdue(Instant now) {
         Objects.requireNonNull(now, "now");
-        Instant threshold = now.minus(Duration.ofMinutes(10));
+        Instant threshold = now.minus(Duration.ofMinutes(5));
         Instant afterPlacedAt = null;
         Long afterId = null;
         int canceled = 0;
