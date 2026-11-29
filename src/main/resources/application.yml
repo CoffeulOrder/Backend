@@ -16,10 +16,21 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
+  servlet:
+    multipart:
+      # 메뉴 사진 5MB(coffeul.file.max-image-bytes)와 맞춘다. 요청 전체는 폼 경계 몫을 조금 더 준다.
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   flyway:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+
+server:
+  tomcat:
+    # 한도를 넘는 업로드를 끝까지 읽고 413으로 답한다. 기본 2MB에서 끊으면 앱은 응답 대신 연결 오류를 받는다.
+    max-swallow-size: 20MB
 
 management:
   endpoints:
@@ -60,6 +71,13 @@ coffeul:
   aws:
     # SES 등 AWS 클라이언트가 쓰는 리전. 서울.
     region: ${AWS_REGION:ap-northeast-2}
+  file:
+    # B22 메뉴 사진 저장소. s3 | local — 로컬 · 테스트는 AWS 자격 없이 돌도록 디스크에 쓴다 (FILE_STORAGE)
+    storage: ${FILE_STORAGE:local}
+    # 비공개 S3 버킷 이름. storage=s3일 때 필수.
+    bucket: ${FILE_BUCKET:}
+    local-dir: ${FILE_LOCAL_DIR:${java.io.tmpdir}/coffeul-uploads}
+    max-image-bytes: 5242880
   business-zone: Asia/Seoul
   cdn:
     base-url: ${CDN_BASE_URL:}
