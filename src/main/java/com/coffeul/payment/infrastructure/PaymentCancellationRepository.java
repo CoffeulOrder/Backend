@@ -125,7 +125,7 @@ public class PaymentCancellationRepository {
                     OR (c.request_type = 'ORDER_CANCEL'
                         AND ((o.status = 'CANCELED' AND c.requested_by_type = 'CUSTOMER')
                             OR (o.status = 'REJECTED' AND c.requested_by_type = 'STAFF')
-                            OR (o.status IN ('EXPIRED', 'AUTO_CANCELED') AND c.requested_by_type = 'SYSTEM'))))
+                            OR (o.status IN ('EXPIRED', 'REJECTED', 'AUTO_CANCELED') AND c.requested_by_type = 'SYSTEM'))))
                 ORDER BY c.id LIMIT ?
                 """, (rs, row) -> rs.getLong(1), utc(now), provider, limit);
     }
@@ -149,7 +149,7 @@ public class PaymentCancellationRepository {
                     OR (c.request_type = 'ORDER_CANCEL'
                         AND ((o.status = 'CANCELED' AND c.requested_by_type = 'CUSTOMER')
                             OR (o.status = 'REJECTED' AND c.requested_by_type = 'STAFF')
-                            OR (o.status IN ('EXPIRED', 'AUTO_CANCELED') AND c.requested_by_type = 'SYSTEM'))))
+                            OR (o.status IN ('EXPIRED', 'REJECTED', 'AUTO_CANCELED') AND c.requested_by_type = 'SYSTEM'))))
                 """, utc(leaseUntil), id, utc(now), provider);
         if (updated == 0) {
             return Optional.empty();
