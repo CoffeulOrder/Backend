@@ -45,7 +45,7 @@ public class OrderStaffRefundController {
             return parser.getIntValue();
         }
     }
-    public record Summary(Long orderId, String status, OffsetDateTime approvedAt, int policyHours,
+    public record Summary(Long orderId, String status, OffsetDateTime approvedAt, OffsetDateTime readyAt, int policyHours,
                           OffsetDateTime refundableUntil, int totalAmount, int refundedAmount, int pendingAmount,
                           int remainingAmount, boolean canRefund, boolean hasFailedRefund, String latestRefundStatus) { }
     public record Response(Long orderId, String status, long refundId, String refundStatus, int amount,
@@ -76,11 +76,13 @@ public class OrderStaffRefundController {
 
     private Summary summary(OrderStaffRefundService.View view) {
         var summary = view.summary();
-        return new Summary(view.order().getId(), view.order().getStatus(), toKst(summary.approvedAt()),
+        return new Summary(view.order().getId(), view.order().getStatus(), toKst(summary.approvedAt()), toKst(summary.readyAt()),
                 summary.policyHours(), toKst(summary.refundableUntil()), summary.totalAmount(), summary.refundedAmount(),
                 summary.pendingAmount(), summary.remainingAmount(), view.canRefund(), summary.hasFailedRefund(),
                 summary.latestRefundStatus());
     }
 
-    private OffsetDateTime toKst(Instant instant) { return OffsetDateTime.ofInstant(instant, ZoneOffset.ofHours(9)); }
+    private OffsetDateTime toKst(Instant instant) {
+        return instant == null ? null : OffsetDateTime.ofInstant(instant, ZoneOffset.ofHours(9));
+    }
 }

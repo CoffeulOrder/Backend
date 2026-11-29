@@ -149,14 +149,15 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void initialSummaryUsesPersistedApprovalTimeAndPrincipal() throws Exception {
+    void initialSummaryUsesPersistedReadyTimeForTheDeadlineAndKeepsApprovalTimeAndPrincipal() throws Exception {
         PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(3600));
         inspect(order.id(), staff).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderId").value(order.id()))
                 .andExpect(jsonPath("$.data.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.data.approvedAt").value(kst(order.approvedAt())))
+                .andExpect(jsonPath("$.data.readyAt").value(kst(order.readyAt())))
                 .andExpect(jsonPath("$.data.policyHours").value(72))
-                .andExpect(jsonPath("$.data.refundableUntil").value(kst(order.approvedAt().plus(Duration.ofHours(72)))))
+                .andExpect(jsonPath("$.data.refundableUntil").value(kst(order.readyAt().plus(Duration.ofHours(72)))))
                 .andExpect(jsonPath("$.data.totalAmount").value(AMOUNT))
                 .andExpect(jsonPath("$.data.refundedAmount").value(0))
                 .andExpect(jsonPath("$.data.pendingAmount").value(0))
@@ -164,6 +165,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.canRefund").value(true))
                 .andExpect(jsonPath("$.data.hasFailedRefund").value(false));
         verifyNoInteractions(client);
+        assertThat(order.approvedAt()).isBefore(order.readyAt());
     }
 
     static Stream<Arguments> refundWindowCases() {
@@ -174,9 +176,12 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @MethodSource("refundWindowCases")
-    void refundWindowIncludesTheExactSeventyTwoHourBoundary(Instant approvedAt, boolean allowed) throws Exception {
-        PaidOrder order = paidOrder("COMPLETED", approvedAt);
-        inspect(order.id(), staff).andExpect(status().isOk()).andExpect(jsonPath("$.data.canRefund").value(allowed));
+    void refundWindowIncludesTheExactSeventyTwoHourBoundaryFromReadyTime(Instant readyAt, boolean allowed) throws Exception {
+        PaidOrder order = paidOrder("COMPLETED", readyAt);
+        inspect(order.id(), staff).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.readyAt").value(kst(readyAt)))
+                .andExpect(jsonPath("$.data.refundableUntil").value(kst(readyAt.plus(Duration.ofHours(72)))))
+                .andExpect(jsonPath("$.data.canRefund").value(allowed));
         var response = request(order.id(), UUID.randomUUID().toString(), 1000, REASON, MEMO, staff);
         if (allowed) {
             response.andExpect(status().isAccepted());
@@ -187,14 +192,53 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void approvalTimeWinsOverRecentCompletionAndOldOrderCreation() throws Exception {
-        PaidOrder expired = paidOrder("COMPLETED", NOW.minus(Duration.ofHours(73)));
+    void aRecentReadyTimeAllowsRefundEvenWhenApprovalAndCreationAreOld() throws Exception {
+        PaidOrder recent = paidOrder("COMPLETED", NOW.minus(Duration.ofHours(120)), NOW.minusSeconds(3600));
+        jdbc.update("UPDATE orders SET created_at=? WHERE id=?", NOW.minus(Duration.ofDays(10)), recent.id());
+        inspect(recent.id(), staff).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.approvedAt").value(kst(recent.approvedAt())))
+                .andExpect(jsonPath("$.data.readyAt").value(kst(recent.readyAt())))
+                .andExpect(jsonPath("$.data.refundableUntil").value(kst(recent.readyAt().plus(Duration.ofHours(72)))))
+                .andExpect(jsonPath("$.data.canRefund").value(true));
+        request(recent.id(), newKey(), 1000, REASON, null, staff).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.summary.readyAt").value(kst(recent.readyAt())));
+    }
+
+    @Test
+    void anExpiredReadyTimeRejectsRefundEvenWhenApprovalAndCompletionAreRecent() throws Exception {
+        PaidOrder expired = paidOrder("COMPLETED", NOW.minusSeconds(3600), NOW.minus(Duration.ofHours(73)));
         jdbc.update("UPDATE orders SET completed_at=? WHERE id=?", NOW.minusSeconds(30), expired.id());
+        inspect(expired.id(), staff).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.approvedAt").value(kst(expired.approvedAt())))
+                .andExpect(jsonPath("$.data.readyAt").value(kst(expired.readyAt())))
+                .andExpect(jsonPath("$.data.canRefund").value(false));
         request(expired.id(), newKey(), 1000, REASON, null, staff)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY015"));
-        PaidOrder recent = paidOrder("COMPLETED", NOW.minusSeconds(3600));
-        jdbc.update("UPDATE orders SET created_at=? WHERE id=?", NOW.minus(Duration.ofDays(10)), recent.id());
-        request(recent.id(), newKey(), 1000, REASON, null, staff).andExpect(status().isAccepted());
+        assertThat(refundCount(expired.id())).isZero();
+        verifyNoInteractions(client);
+    }
+
+    static Stream<Arguments> unavailableReadyTimes() {
+        return Stream.of(Arguments.of((Object) null), Arguments.of(NOW.plusNanos(1000)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unavailableReadyTimes")
+    void missingOrFutureReadyTimeCannotFallBackToApprovalCompletionOrClientFields(Instant readyAt) throws Exception {
+        PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(3600), readyAt);
+        inspect(order.id(), staff).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.approvedAt").value(kst(order.approvedAt())))
+                .andExpect(jsonPath("$.data.refundableUntil").doesNotExist())
+                .andExpect(jsonPath("$.data.canRefund").value(false));
+        Map<String, Object> forged = new LinkedHashMap<>(body(1000, REASON, null));
+        forged.put("readyAt", NOW.minusSeconds(60).toString());
+        forged.put("completedAt", NOW.minusSeconds(30).toString());
+        forged.put("approvedAt", NOW.minusSeconds(3600).toString());
+        forged.put("refundableUntil", NOW.plus(Duration.ofHours(72)).toString());
+        rawRequest(order.id(), newKey(), mapper.writeValueAsString(forged), staff)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY020"));
+        assertThat(refundCount(order.id())).isZero();
+        verifyNoInteractions(client);
     }
 
     @Test
@@ -203,11 +247,14 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         inspect(order.id(), staff).andExpect(status().isOk()).andExpect(jsonPath("$.data.canRefund").value(true));
         jdbc.update("UPDATE payment_refund_policy SET refund_window_hours=48 WHERE policy_key='STAFF_REFUND'");
         inspect(order.id(), staff).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.policyHours").value(48)).andExpect(jsonPath("$.data.canRefund").value(false));
+                .andExpect(jsonPath("$.data.policyHours").value(48))
+                .andExpect(jsonPath("$.data.refundableUntil").value(kst(order.readyAt().plus(Duration.ofHours(48)))))
+                .andExpect(jsonPath("$.data.canRefund").value(false));
         request(order.id(), newKey(), 1000, REASON, null, staff)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY015"));
         jdbc.update("UPDATE payment_refund_policy SET refund_window_hours=96 WHERE policy_key='STAFF_REFUND'");
-        request(order.id(), newKey(), 1000, REASON, null, staff).andExpect(status().isAccepted());
+        request(order.id(), newKey(), 1000, REASON, null, staff).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.summary.refundableUntil").value(kst(order.readyAt().plus(Duration.ofHours(96)))));
         assertThat(jdbc.queryForObject("SELECT policy_hours_snapshot FROM payment_cancel WHERE payment_id=?", Integer.class,
                 order.paymentId())).isEqualTo(96);
     }
@@ -359,6 +406,44 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         assertThat(keys.getAllValues()).containsExactly(keys.getValue(), keys.getValue());
     }
 
+    @ParameterizedTest
+    @MethodSource("unavailableReadyTimes")
+    void aPersistedRefundStillReplaysAndRetriesWhenReadyTimeBecomesUnavailable(Instant readyAt) throws Exception {
+        PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(60));
+        String key = newKey();
+        long refundId = data(request(order.id(), key, 3000, REASON, MEMO, staff).andExpect(status().isAccepted()))
+                .path("refundId").asLong();
+        jdbc.update("UPDATE orders SET ready_at=? WHERE id=?", readyAt, order.id());
+
+        request(order.id(), key, 3000, REASON, MEMO, staff).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.refundId").value(refundId))
+                .andExpect(jsonPath("$.data.summary.canRefund").value(false))
+                .andExpect(jsonPath("$.data.summary.refundableUntil").doesNotExist());
+        when(client.cancelAmount(any(), anyString(), eq(3000), eq(AMOUNT)))
+                .thenThrow(new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE)).thenReturn(true);
+        assertThat(processor.processBatch()).isEqualTo(1);
+        assertThat(latestRefundStatus(order.id())).isEqualTo("REQUESTED");
+        makeRefundDue(order.id());
+        assertThat(processor.processBatch()).isEqualTo(1);
+        assertThat(orderStatus(order.id())).isEqualTo("PARTIALLY_REFUNDED");
+
+        request(order.id(), key, 3000, REASON, MEMO, staff).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refundId").value(refundId))
+                .andExpect(jsonPath("$.data.refundStatus").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data.summary.canRefund").value(false))
+                .andExpect(jsonPath("$.data.summary.refundableUntil").doesNotExist());
+        request(order.id(), newKey(), 1000, REASON, null, staff)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY020"));
+        assertThat(refundCount(order.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT policy_hours_snapshot FROM payment_cancel WHERE id=?", Integer.class, refundId))
+                .isEqualTo(72);
+        assertThat(jdbc.queryForObject("SELECT pg_remaining_amount FROM payment_cancel WHERE id=?", Integer.class, refundId))
+                .isEqualTo(AMOUNT);
+        ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
+        verify(client, times(2)).cancelAmount(any(), keys.capture(), eq(3000), eq(AMOUNT));
+        assertThat(keys.getAllValues()).containsExactly(keys.getValue(), keys.getValue());
+    }
+
     @Test
     void aFailedRefundRequiresReviewAndCannotBeBypassedWithANewKey() throws Exception {
         PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(60));
@@ -467,7 +552,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void callerCannotOverrideStoredPrincipalOrPaymentApprovalTime() throws Exception {
+    void callerCannotOverrideStoredPrincipalReadyTimeOrRefundDeadline() throws Exception {
         PaidOrder recent = paidOrder("COMPLETED", NOW.minusSeconds(60));
         Map<String, Object> forgedPrincipal = new LinkedHashMap<>(body(AMOUNT + 1, REASON, null));
         forgedPrincipal.put("totalAmount", AMOUNT * 100);
@@ -476,6 +561,8 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         PaidOrder expired = paidOrder("COMPLETED", NOW.minus(Duration.ofHours(73)));
         Map<String, Object> forgedTime = new LinkedHashMap<>(body(1000, REASON, null));
         forgedTime.put("approvedAt", NOW.toString());
+        forgedTime.put("readyAt", NOW.minusSeconds(60).toString());
+        forgedTime.put("refundableUntil", NOW.plus(Duration.ofHours(72)).toString());
         forgedTime.put("requestedAt", NOW.toString());
         forgedTime.put("policyHours", 99999);
         rawRequest(expired.id(), newKey(), mapper.writeValueAsString(forgedTime), staff)
@@ -617,12 +704,12 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         doAnswer(invocation -> {
             invocation.callRealMethod();
             throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
-        }).when(target).request(eq(order.id()), eq(staffId), eq(3000), eq(REASON), eq(MEMO), eq(key), any());
+        }).when(target).request(eq(order.id()), eq(staffId), eq(3000), eq(REASON), eq(MEMO), eq(key), any(), any());
         request(order.id(), key, 3000, REASON, MEMO, staff)
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PY006"));
         assertThat(refundCount(order.id())).isZero();
         assertSummary(order.id(), "COMPLETED", 0, 0, AMOUNT, true);
-        doCallRealMethod().when(target).request(eq(order.id()), eq(staffId), eq(3000), eq(REASON), eq(MEMO), eq(key), any());
+        doCallRealMethod().when(target).request(eq(order.id()), eq(staffId), eq(3000), eq(REASON), eq(MEMO), eq(key), any(), any());
         request(order.id(), key, 3000, REASON, MEMO, staff).andExpect(status().isAccepted());
         assertThat(refundCount(order.id())).isEqualTo(1);
     }
@@ -768,17 +855,28 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OD006"));
     }
 
-    private record PaidOrder(long id, long paymentId, Instant approvedAt) { }
+    private record PaidOrder(long id, long paymentId, Instant approvedAt, Instant readyAt) { }
 
-    private PaidOrder paidOrder(String state, Instant approvedAt) {
-        return paidOrder(state, approvedAt, storeId);
+    private PaidOrder paidOrder(String state, Instant readyAt) {
+        return paidOrder(state, readyAt, storeId);
     }
 
-    private PaidOrder paidOrder(String state, Instant approvedAt, long targetStore) {
+    private PaidOrder paidOrder(String state, Instant readyAt, long targetStore) {
+        Instant approvedAt = readyAt == null ? NOW.minusSeconds(3600) : readyAt.minusSeconds(3600);
+        return paidOrder(state, approvedAt, readyAt, targetStore);
+    }
+
+    private PaidOrder paidOrder(String state, Instant approvedAt, Instant readyAt) {
+        return paidOrder(state, approvedAt, readyAt, storeId);
+    }
+
+    private PaidOrder paidOrder(String state, Instant approvedAt, Instant readyAt, long targetStore) {
         long orderId = fixtures.createOrder(memberId, targetStore, schoolId, state);
         fixtures.setOrderTimes(orderId, approvedAt, approvedAt);
-        jdbc.update("UPDATE orders SET subtotal_amount=?,total_amount=?,completed_at=? WHERE id=?", AMOUNT, AMOUNT,
-                "COMPLETED".equals(state) ? approvedAt.plusSeconds(60) : null, orderId);
+        Instant persistedReadyAt = List.of("READY", "COMPLETED", "UNCLAIMED", "PARTIALLY_REFUNDED", "REFUNDED").contains(state)
+                ? readyAt : null;
+        jdbc.update("UPDATE orders SET subtotal_amount=?,total_amount=?,completed_at=?,ready_at=? WHERE id=?", AMOUNT, AMOUNT,
+                "COMPLETED".equals(state) ? NOW.minusSeconds(30) : null, persistedReadyAt, orderId);
         long targetMenu = targetStore == storeId ? menuId : fixtures.createMenuItem(targetStore, "다른 매장 테스트 메뉴", AMOUNT, false);
         fixtures.createOrderLine(orderId, targetMenu, "테스트 메뉴", AMOUNT, 1);
         String reference = "staff-refund-" + UUID.randomUUID();
@@ -787,13 +885,13 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
                         + "VALUES (?,?,?,'INICIS_V2',1,?,?,?,'APPROVED',?,?,?,?)", orderId, targetStore, merchantPgId,
                 reference, "test-transaction-" + UUID.randomUUID(), AMOUNT, approvedAt, newKey(), STORE, CHANNEL);
         long paymentId = jdbc.queryForObject("SELECT id FROM payment WHERE order_id=?", Long.class, orderId);
-        return new PaidOrder(orderId, paymentId, approvedAt);
+        return new PaidOrder(orderId, paymentId, approvedAt, persistedReadyAt);
     }
 
     private PaidOrder refundableOrder(String state) throws Exception {
-        PaidOrder order = paidOrder("UNCLAIMED".equals(state) ? "READY" : state, NOW.minusSeconds(3600));
+        PaidOrder order = paidOrder("UNCLAIMED".equals(state) ? "READY" : state,
+                NOW.minusSeconds("UNCLAIMED".equals(state) ? 1200 : 3600));
         if ("UNCLAIMED".equals(state)) {
-            jdbc.update("UPDATE orders SET ready_at=? WHERE id=?", NOW.minusSeconds(1200), order.id());
             mvc.perform(post("/api/v1/staff/orders/{orderId}/cleanup", order.id()).header("Authorization", staff))
                     .andExpect(status().isOk());
             assertThat(orderStatus(order.id())).isEqualTo("UNCLAIMED");

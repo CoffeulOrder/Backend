@@ -42,7 +42,7 @@ public class OrderStaffRefundService {
         access.requireActiveStaff(staff);
         Order order = visible(orders.findById(orderId).orElse(null));
         access.checkStore(staff, order.getStoreId());
-        return view(order, refunds.inspect(orderId, clock.instant()));
+        return view(order, refunds.inspect(orderId, order.getReadyAt(), clock.instant()));
     }
 
     @Transactional
@@ -61,8 +61,8 @@ public class OrderStaffRefundService {
                     OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", order.getStatus()));
         }
         var now = clock.instant();
-        var result = refunds.request(orderId, staff.id(), amount, reason, memo, key, now);
-        return new Result(view(order, refunds.inspect(orderId, now)), result);
+        var result = refunds.request(orderId, staff.id(), amount, reason, memo, key, order.getReadyAt(), now);
+        return new Result(view(order, refunds.inspect(orderId, order.getReadyAt(), now)), result);
     }
 
     private Order visible(Order order) {

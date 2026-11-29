@@ -17,7 +17,8 @@ public enum PaymentErrorCode implements ErrorCode {
     REFUND_IN_PROGRESS(409, "PY016", "진행 중인 환불이 있어요. 처리 결과를 확인해주세요."),
     REFUND_NEEDS_REVIEW(409, "PY017", "확인이 필요한 환불이 있어요. 처리 결과를 확인해주세요."),
     REFUND_IDEMPOTENCY_CONFLICT(409, "PY018", "같은 요청 키로 다른 환불을 보낼 수 없어요."),
-    REFUND_POLICY_NOT_READY(503, "PY019", "환불 정책이 준비되지 않았어요.");
+    REFUND_POLICY_NOT_READY(503, "PY019", "환불 정책이 준비되지 않았어요."),
+    REFUND_READY_TIME_UNAVAILABLE(409, "PY020", "준비 완료 시각을 확인할 수 없어 환불을 진행할 수 없어요.");
 
     private final int status;
     private final String code;

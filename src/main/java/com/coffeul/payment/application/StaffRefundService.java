@@ -32,10 +32,10 @@ public class StaffRefundService implements StaffRefundApi {
 
     @Override
     @Transactional(readOnly = true)
-    public Summary inspect(Long orderId, Instant now) {
+    public Summary inspect(Long orderId, Instant readyAt, Instant now) {
         Payment payment = refunds.findPayment(orderId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.ATTEMPT_NOT_FOUND));
-        return summarize(payment, now);
+        return summarize(payment, readyAt, now);
     }
 
     @Override
@@ -48,7 +48,7 @@ public class StaffRefundService implements StaffRefundApi {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Submission request(Long orderId, Long staffId, int amount, String reason, String customerMemo,
-                              String clientIdempotencyKey, Instant now) {
+                              String clientIdempotencyKey, Instant readyAt, Instant now) {
         validate(amount, reason, customerMemo, clientIdempotencyKey);
         String normalizedReason = reason.strip();
         String memo = customerMemo == null || customerMemo.isBlank() ? null : customerMemo.strip();
@@ -63,9 +63,12 @@ public class StaffRefundService implements StaffRefundApi {
             }
             return submission(request);
         }
-        Summary summary = summarize(payment, now);
+        Summary summary = summarize(payment, readyAt, now);
         if (summary.hasFailedRefund()) throw new BusinessException(PaymentErrorCode.REFUND_NEEDS_REVIEW);
         if (summary.pendingAmount() > 0) throw new BusinessException(PaymentErrorCode.REFUND_IN_PROGRESS);
+        if (readyAt == null || readyAt.isAfter(now)) {
+            throw new BusinessException(PaymentErrorCode.REFUND_READY_TIME_UNAVAILABLE);
+        }
         if (!summary.withinWindow()) throw new BusinessException(PaymentErrorCode.REFUND_WINDOW_EXPIRED);
         if (amount > summary.remainingAmount()) throw new BusinessException(PaymentErrorCode.REFUND_AMOUNT_EXCEEDED);
         if (!"APPROVED".equals(payment.status())) throw new BusinessException(PaymentErrorCode.INVALID_STATE);
@@ -74,16 +77,19 @@ public class StaffRefundService implements StaffRefundApi {
                 clientIdempotencyKey, summary.policyHours(), summary.totalAmount() - summary.refundedAmount()));
     }
 
-    private Summary summarize(Payment payment, Instant now) {
+    private Summary summarize(Payment payment, Instant readyAt, Instant now) {
         int hours = policy.windowHours();
         Instant approvedAt = refunds.approvedAt(payment.id());
         if (approvedAt == null) throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
-        Instant deadline = approvedAt.plus(Duration.ofHours(hours));
+        // 준비 완료 시각은 주문 모듈에서 조회하며, POST에서는 주문 잠금 아래 전달된다.
+        // 과거 주문의 누락 시각을 결제 승인·픽업 완료 시각으로 추정하지 않는다.
+        Instant deadline = readyAt == null || readyAt.isAfter(now)
+                ? null : readyAt.plus(Duration.ofHours(hours));
         RefundSummary refund = refunds.findSummary(payment.orderId()).orElse(null);
         int succeeded = refund == null ? 0 : refund.refundedAmount();
         int pending = refund == null ? 0 : refund.pendingAmount();
-        return new Summary(approvedAt, hours, deadline, payment.amount(), succeeded, pending,
-                payment.amount() - succeeded - pending, !now.isAfter(deadline),
+        return new Summary(approvedAt, readyAt, hours, deadline, payment.amount(), succeeded, pending,
+                payment.amount() - succeeded - pending, deadline != null && !now.isAfter(deadline),
                 refund != null && refund.hasFailedRefund(), refund == null ? null : refund.status());
     }
 
