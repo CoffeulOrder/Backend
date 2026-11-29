@@ -26,6 +26,9 @@ public class Order {
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
 
+    public static final String FULFILLMENT_DINE_IN = "DINE_IN";
+    public static final String FULFILLMENT_TAKEOUT = "TAKEOUT";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -56,6 +59,9 @@ public class Order {
 
     @Column(name = "request_memo", length = 100)
     private String requestMemo;
+
+    @Column(name = "fulfillment_type", length = 20)
+    private String fulfillmentType;
 
     @Column(name = "withdrawal_limit_agreed_at", nullable = false)
     private Instant withdrawalLimitAgreedAt;
@@ -120,6 +126,19 @@ public class Order {
                                 int subtotalAmount, int discountAmount, String requestMemo,
                                 Instant withdrawalLimitAgreedAt, BigDecimal commissionRateSnapshot,
                                 String idempotencyKey, String requestHash, Instant expiresAt) {
+        return create(orderCode, memberId, storeId, schoolId, subtotalAmount, discountAmount,
+                requestMemo, null, withdrawalLimitAgreedAt, commissionRateSnapshot,
+                idempotencyKey, requestHash, expiresAt);
+    }
+
+    public static Order create(String orderCode, Long memberId, Long storeId, Long schoolId,
+                                int subtotalAmount, int discountAmount, String requestMemo, String fulfillmentType,
+                                Instant withdrawalLimitAgreedAt, BigDecimal commissionRateSnapshot,
+                                String idempotencyKey, String requestHash, Instant expiresAt) {
+        if (fulfillmentType != null && !FULFILLMENT_DINE_IN.equals(fulfillmentType)
+                && !FULFILLMENT_TAKEOUT.equals(fulfillmentType)) {
+            throw new IllegalArgumentException("Unsupported fulfillment type");
+        }
         Order order = new Order();
         order.orderCode = orderCode;
         order.memberId = memberId;
@@ -129,6 +148,7 @@ public class Order {
         order.discountAmount = discountAmount;
         order.totalAmount = subtotalAmount - discountAmount;
         order.requestMemo = requestMemo;
+        order.fulfillmentType = fulfillmentType;
         order.withdrawalLimitAgreedAt = withdrawalLimitAgreedAt;
         order.commissionRateSnapshot = commissionRateSnapshot;
         order.idempotencyKey = idempotencyKey;
@@ -171,6 +191,10 @@ public class Order {
 
     public String getRequestMemo() {
         return requestMemo;
+    }
+
+    public String getFulfillmentType() {
+        return fulfillmentType;
     }
 
     public Instant getAcceptedAt() {

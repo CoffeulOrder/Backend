@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
+
 /** schema.sql `order_status_history` 테이블 매핑. 상태 변경의 유일한 증거 — 상태를 바꿀 때마다 같은 트랜잭션에서 남긴다. */
 @Entity
 @Table(name = "order_status_history")
@@ -33,6 +35,9 @@ public class OrderStatusHistory {
 
     @Column(name = "reason", length = 200)
     private String reason;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
 
     protected OrderStatusHistory() {
     }
@@ -74,5 +79,13 @@ public class OrderStatusHistory {
 
     public String getActorType() {
         return actorType;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }

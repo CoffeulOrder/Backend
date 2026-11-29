@@ -79,6 +79,13 @@ public class OrderCreateService {
 
     @Transactional
     public Result create(Long memberId, String idempotencyKey, OrderCreateRequest request) {
+        if (request.fulfillmentType() != null
+                && !Order.FULFILLMENT_DINE_IN.equals(request.fulfillmentType())
+                && !Order.FULFILLMENT_TAKEOUT.equals(request.fulfillmentType())) {
+            String reason = "수령방법은 DINE_IN 또는 TAKEOUT으로 입력해주세요.";
+            throw new BusinessException(CommonErrorCode.VALIDATION_FAILED, reason,
+                    List.of(new ApiResponse.FieldError("fulfillmentType", reason)));
+        }
         if (request.items() == null || request.items().isEmpty()) {
             throw new BusinessException(CommonErrorCode.VALIDATION_FAILED, "메뉴를 하나 이상 담아주세요.",
                     List.of(new ApiResponse.FieldError("items", "메뉴를 하나 이상 담아주세요.")));
@@ -99,7 +106,7 @@ public class OrderCreateService {
         String requestHash = RequestHash.of(request);
         Optional<Order> existing = orderRepository.findByMemberIdAndIdempotencyKey(memberId, idempotencyKey);
         if (existing.isPresent()) {
-            return new Result(replay(existing.get(), requestHash), false);
+            return new Result(replay(existing.get(), request), false);
         }
 
         StoreView store = storeQueryApi.findById(request.storeId())
@@ -121,7 +128,7 @@ public class OrderCreateService {
         Instant expiresAt = now.plusSeconds(paymentExpireMinutes * 60);
 
         Order order = Order.create(orderCode, memberId, store.id(), store.schoolId(), subtotal, 0,
-                request.requestMemo(), now, store.commissionRate(), idempotencyKey, requestHash, expiresAt);
+                null, request.fulfillmentType(), now, store.commissionRate(), idempotencyKey, requestHash, expiresAt);
         order = orderRepository.save(order);
         orderStatusHistoryRepository.save(OrderStatusHistory.created(order.getId(), Order.STATUS_PENDING_PAYMENT, memberId));
 
@@ -137,7 +144,7 @@ public class OrderCreateService {
                 OffsetDateTime.ofInstant(expiresAt, ZoneOffset.of("+09:00")), echoLines,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 new OrderCreateResponse.PaymentInfo(payment.attemptNo(), payment.pgProvider(), payment.pgOrderId(),
-                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()));
+                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType());
         return new Result(response, true);
     }
 
@@ -202,8 +209,8 @@ public class OrderCreateService {
     }
 
     /** 같은 Idempotency-Key로 재요청 — 같은 해시면 기존 주문을 그대로 돌려주고, 다르면 OD010. */
-    private OrderCreateResponse replay(Order order, String requestHash) {
-        if (!order.getRequestHash().equals(requestHash)) {
+    private OrderCreateResponse replay(Order order, OrderCreateRequest request) {
+        if (!RequestHash.matches(request, order)) {
             throw new BusinessException(OrderErrorCode.IDEMPOTENCY_CONFLICT);
         }
         List<OrderLine> lines = orderLineRepository.findByOrderId(order.getId());
@@ -226,6 +233,6 @@ public class OrderCreateService {
                 OffsetDateTime.ofInstant(order.getExpiresAt(), ZoneOffset.of("+09:00")), echoLines,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 new OrderCreateResponse.PaymentInfo(payment.attemptNo(), payment.pgProvider(), payment.pgOrderId(),
-                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()));
+                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType());
     }
 }

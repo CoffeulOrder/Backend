@@ -60,4 +60,12 @@ public class OrderLineOption {
     public String getOptionItemNameSnapshot() {
         return optionItemNameSnapshot;
     }
+
+    public String getOptionGroupNameSnapshot() {
+        return optionGroupNameSnapshot;
+    }
+
+    public int getPriceDeltaSnapshot() {
+        return priceDeltaSnapshot;
+    }
 }
