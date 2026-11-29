@@ -19,7 +19,8 @@ public class OrderStaffDetailService {
 
     private static final Set<String> STAFF_VISIBLE_STATUSES = Set.of(
             Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED, Order.STATUS_MAKING, Order.STATUS_READY,
-            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED);
+            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED,
+            Order.STATUS_UNCLAIMED, Order.STATUS_PARTIALLY_REFUNDED, Order.STATUS_REFUNDED);
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
@@ -40,7 +41,7 @@ public class OrderStaffDetailService {
     }
 
     public record Detail(Order order, String customerName, List<OrderStaffItemsReader.Line> items,
-                         List<OrderStatusHistory> history, String refundStatus) {
+                         List<OrderStatusHistory> history, String refundStatus, PaymentCancellationApi.RefundSummary refund) {
     }
 
     @Transactional(readOnly = true)
@@ -55,7 +56,8 @@ public class OrderStaffDetailService {
             throw new IllegalStateException("주문의 고객 이름을 찾을 수 없다.");
         }
         List<OrderStaffItemsReader.Line> items = itemsReader.read(List.of(orderId)).getOrDefault(orderId, List.of());
-        String refundStatus = refunds.findByOrderId(orderId).map(PaymentCancellationApi.Cancellation::status).orElse(null);
-        return new Detail(order, customerName, items, history.findByOrderIdOrderByCreatedAtAscIdAsc(orderId), refundStatus);
+        var refund = refunds.findSummary(orderId).orElse(null);
+        String refundStatus = refund == null ? null : refund.status();
+        return new Detail(order, customerName, items, history.findByOrderIdOrderByCreatedAtAscIdAsc(orderId), refundStatus, refund);
     }
 }

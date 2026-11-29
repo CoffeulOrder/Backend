@@ -25,6 +25,9 @@ public class Order {
     public static final String STATUS_COMPLETED = "COMPLETED";
     public static final String STATUS_CANCELED = "CANCELED";
     public static final String STATUS_AUTO_CANCELED = "AUTO_CANCELED";
+    public static final String STATUS_UNCLAIMED = "UNCLAIMED";
+    public static final String STATUS_PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED";
+    public static final String STATUS_REFUNDED = "REFUNDED";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
 
@@ -110,6 +113,15 @@ public class Order {
 
     @Column(name = "auto_canceled_at")
     private Instant autoCanceledAt;
+
+    @Column(name = "unclaimed_at")
+    private Instant unclaimedAt;
+
+    @Column(name = "partially_refunded_at")
+    private Instant partiallyRefundedAt;
+
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
 
     @Column(name = "rejected_at")
     private Instant rejectedAt;
@@ -254,6 +266,16 @@ public class Order {
         return autoCanceledAt;
     }
 
+    public Instant getUnclaimedAt() { return unclaimedAt; }
+
+    public Instant getCleanupAvailableAt() {
+        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(20));
+    }
+
+    public Instant getPartiallyRefundedAt() { return partiallyRefundedAt; }
+
+    public Instant getRefundedAt() { return refundedAt; }
+
     public Instant getRejectedAt() {
         return rejectedAt;
     }
@@ -306,6 +328,35 @@ public class Order {
         }
         status = STATUS_AUTO_CANCELED;
         autoCanceledAt = now;
+    }
+
+    public boolean isUnclaimedDue(Instant now) {
+        Instant availableAt = getCleanupAvailableAt();
+        return STATUS_READY.equals(status) && availableAt != null && !availableAt.isAfter(now);
+    }
+
+    /** 미수령 정리는 환불을 발생시키지 않는다. */
+    public void markUnclaimed(Instant now) {
+        requireStatus(STATUS_READY);
+        if (!isUnclaimedDue(now)) {
+            throw new IllegalArgumentException("픽업 준비 후 20분이 지나지 않았다.");
+        }
+        status = STATUS_UNCLAIMED;
+        unclaimedAt = now;
+    }
+
+    public void recordStaffRefund(Instant now, boolean fullRefund) {
+        if (!STATUS_COMPLETED.equals(status) && !STATUS_UNCLAIMED.equals(status)
+                && !STATUS_PARTIALLY_REFUNDED.equals(status)) {
+            throw new InvalidOrderTransitionException(status);
+        }
+        if (fullRefund) {
+            status = STATUS_REFUNDED;
+            refundedAt = now;
+        } else {
+            status = STATUS_PARTIALLY_REFUNDED;
+            partiallyRefundedAt = now;
+        }
     }
 
     /** MS-23 매장 거절: 접수 대기 주문을 사유와 함께 거절한다. */

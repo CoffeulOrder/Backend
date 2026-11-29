@@ -11,7 +11,7 @@ public class OrderQueryApiImpl implements OrderQueryApi {
 
     private static final List<String> TERMINAL_STATUSES = List.of(
             Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_EXPIRED,
-            Order.STATUS_AUTO_CANCELED);
+            Order.STATUS_AUTO_CANCELED, Order.STATUS_UNCLAIMED, Order.STATUS_PARTIALLY_REFUNDED, Order.STATUS_REFUNDED);
 
     private final OrderRepository orderRepository;
 

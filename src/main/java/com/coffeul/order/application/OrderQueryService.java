@@ -35,7 +35,8 @@ public class OrderQueryService {
     private static final List<String> ACTIVE_STATUSES = List.of(
             Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED, Order.STATUS_MAKING, Order.STATUS_READY);
     private static final List<String> HISTORY_STATUSES = List.of(
-            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED);
+            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED,
+            Order.STATUS_UNCLAIMED, Order.STATUS_PARTIALLY_REFUNDED, Order.STATUS_REFUNDED);
 
     public enum ListFilter {
         ALL, ACTIVE, HISTORY
@@ -93,7 +94,7 @@ public class OrderQueryService {
     }
 
     public record Detail(Order order, String storeName, Long aheadCount, boolean cancelable, List<DetailLine> items,
-                         String refundStatus) {
+                         String refundStatus, PaymentCancellationApi.RefundSummary refund) {
     }
 
     /** MS-18. 없는 주문과 남의 주문은 구분하지 않고 같은 404(OD005)로 답한다 — 남의 주문 존재를 드러내지 않는다. */
@@ -111,11 +112,9 @@ public class OrderQueryService {
         // 고객이 취소할 수 있는 건 매장이 아직 수락하지 않은 REQUESTED뿐이다(명세 memo).
         boolean cancelable = Order.STATUS_REQUESTED.equals(order.getStatus());
 
-        String refundStatus = Order.STATUS_CANCELED.equals(order.getStatus()) || Order.STATUS_REJECTED.equals(order.getStatus())
-                || Order.STATUS_EXPIRED.equals(order.getStatus()) || Order.STATUS_AUTO_CANCELED.equals(order.getStatus())
-                ? cancellations.findByOrderId(orderId).map(PaymentCancellationApi.Cancellation::status).orElse(null)
-                : null;
-        return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus);
+        var refund = cancellations.findSummary(orderId).orElse(null);
+        String refundStatus = refund == null ? null : refund.status();
+        return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus, refund);
     }
 
     private String storeNameOf(Long storeId) {

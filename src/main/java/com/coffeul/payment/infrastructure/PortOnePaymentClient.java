@@ -3,6 +3,7 @@ package com.coffeul.payment.infrastructure;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.payment.api.PaymentErrorCode;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -15,6 +16,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.net.http.HttpClient;
+import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -169,6 +172,152 @@ public class PortOnePaymentClient {
             return false;
         } catch (RestClientException e) {
             throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+        }
+    }
+
+    /** 직원 환불은 저장된 요청 금액·이전 잔액을 같은 키로 재전송하고, 해당 취소 ID까지 확인한다. */
+    public boolean cancelAmount(CancellationPayment payment, String idempotencyKey,
+                                int cancelAmount, int expectedCancellableAmount) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("CANCEL_IO_REQUIRES_NO_TRANSACTION");
+        }
+        if (payment == null || !hasText(payment.paymentId()) || !hasText(payment.transactionId())
+                || !hasText(payment.storeId()) || !hasText(payment.channelKey())
+                || idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9_-]{16,256}")) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+        }
+        if (payment.amount() <= 0 || cancelAmount <= 0 || cancelAmount > expectedCancellableAmount
+                || expectedCancellableAmount > payment.amount()) {
+            throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+        }
+        long previousCancelled = (long) payment.amount() - expectedCancellableAmount;
+        long expectedCancelled = previousCancelled + cancelAmount;
+        try {
+            PartialCancellationState before = partialCancellationState(getCancellationPayment(payment), payment);
+            requireExpectedCancellationBalance(before.cancelled(), previousCancelled, expectedCancelled);
+
+            // 잔액이 이미 감소했어도 합계만 보고 성공시키지 않는다. 같은 키의 응답에서 취소 ID를 복구한다.
+            // 키 캐시가 만료됐다면 저장된 이전 잔액이 새 취소를 막아 이중 환불을 방지한다.
+            JsonNode result = client.post().uri("/payments/{paymentId}/cancel", payment.paymentId())
+                    .header("Idempotency-Key", "\"" + idempotencyKey + "\"")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("storeId", payment.storeId(), "reason", "매장 환불 요청", "requester", "ADMIN",
+                            "amount", cancelAmount, "currentCancellableAmount", expectedCancellableAmount))
+                    .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                        PaymentErrorCode code = PaymentErrorCode.LOOKUP_UNAVAILABLE;
+                        if (response.getStatusCode().is4xxClientError()) {
+                            try {
+                                JsonNode error = new ObjectMapper().readTree(response.getBody());
+                                String type = error == null ? null : error.path("type").textValue();
+                                if ("CANCELLABLE_AMOUNT_CONSISTENCY_BROKEN".equals(type)
+                                        || "CANCEL_AMOUNT_EXCEEDS_CANCELLABLE_AMOUNT".equals(type)) {
+                                    code = PaymentErrorCode.AMOUNT_MISMATCH;
+                                } else if ("PAYMENT_ALREADY_CANCELLED".equals(type)
+                                        || "INVALID_REQUEST".equals(type)
+                                        || "MAX_CANCEL_COUNT_REACHED".equals(type)) {
+                                    code = PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH;
+                                }
+                            } catch (IOException ignored) {
+                                // 본문·파싱 예외는 보관하거나 출력하지 않고 고정 오류만 반환한다.
+                            }
+                        }
+                        throw new BusinessException(code);
+                    }).body(JsonNode.class);
+            if (result == null) {
+                throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+            }
+            JsonNode cancellation = result.path("cancellation");
+            String cancellationId = requiredText(cancellation, "id");
+            String cancellationStatus = requiredText(cancellation, "status");
+            if (requiredAmount(cancellation, "totalAmount") != cancelAmount) {
+                throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+            }
+            requireCancellationStatus(cancellationStatus);
+            if ("FAILED".equals(cancellationStatus)) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+            }
+
+            PartialCancellationState after = partialCancellationState(getCancellationPayment(payment), payment);
+            requireExpectedCancellationBalance(after.cancelled(), previousCancelled, expectedCancelled);
+            PartialCancellation evidence = after.cancellations().get(cancellationId);
+            if (evidence == null) {
+                // 조회 반영이 늦거나 다른 취소만 보이는 경우에는 이 요청을 성공으로 단정하지 않는다.
+                return false;
+            }
+            if (evidence.amount() != cancelAmount) {
+                throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+            }
+            if ("FAILED".equals(evidence.status())) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+            }
+            return "SUCCEEDED".equals(evidence.status()) && after.cancelled() == expectedCancelled;
+        } catch (RestClientException error) {
+            throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+        }
+    }
+
+    private record PartialCancellation(String status, long amount) { }
+
+    private record PartialCancellationState(long cancelled, Map<String, PartialCancellation> cancellations) { }
+
+    private PartialCancellationState partialCancellationState(JsonNode body, CancellationPayment payment) {
+        String status = requiredText(body, "status");
+        long cancelled = requiredAmount(body.path("amount"), "cancelled");
+        if (cancelled > payment.amount()) {
+            throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+        }
+        if (!("PAID".equals(status) || "PARTIAL_CANCELLED".equals(status) || "CANCELLED".equals(status))) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+        }
+        if (("PAID".equals(status) && cancelled != 0)
+                || ("PARTIAL_CANCELLED".equals(status) && (cancelled == 0 || cancelled == payment.amount()))
+                || ("CANCELLED".equals(status) && cancelled != payment.amount())) {
+            throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+        }
+        JsonNode entries = body.path("cancellations");
+        if (entries.isMissingNode() || entries.isNull()) {
+            if (cancelled != 0) {
+                throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+            }
+            return new PartialCancellationState(cancelled, Map.of());
+        }
+        if (!entries.isArray()) {
+            throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+        }
+        Map<String, PartialCancellation> cancellations = new LinkedHashMap<>();
+        long succeededTotal = 0;
+        for (JsonNode entry : entries) {
+            String id = requiredText(entry, "id");
+            String entryStatus = requiredText(entry, "status");
+            requireCancellationStatus(entryStatus);
+            long amount = requiredAmount(entry, "totalAmount");
+            if (cancellations.put(id, new PartialCancellation(entryStatus, amount)) != null) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+            }
+            if ("SUCCEEDED".equals(entryStatus)) {
+                if (amount > payment.amount() - succeededTotal) {
+                    throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+                }
+                succeededTotal += amount;
+            }
+        }
+        if (succeededTotal != cancelled) {
+            // 합계와 내역 중 한쪽만 먼저 반영된 응답은 다시 조회한다.
+            throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+        }
+        return new PartialCancellationState(cancelled, Map.copyOf(cancellations));
+    }
+
+    private void requireCancellationStatus(String status) {
+        if (!("SUCCEEDED".equals(status) || "REQUESTED".equals(status) || "FAILED".equals(status))) {
+            throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
+        }
+    }
+
+    private void requireExpectedCancellationBalance(long cancelled, long previousCancelled, long expectedCancelled) {
+        if (cancelled != previousCancelled && cancelled != expectedCancelled) {
+            throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
         }
     }
 

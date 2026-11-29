@@ -67,7 +67,8 @@ public class OrderQueryController {
         OrderDetailResponse.Timeline timeline = new OrderDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
                 toKst(order.getReadyAt()), toKst(order.getCompletedAt()), toKst(order.getCanceledAt()),
-                toKst(order.getRejectedAt()), toKst(order.getAutoCanceledAt()));
+                toKst(order.getRejectedAt()), toKst(order.getAutoCanceledAt()), toKst(order.getUnclaimedAt()),
+                toKst(order.getPartiallyRefundedAt()), toKst(order.getRefundedAt()));
 
         return ApiResponse.success("주문을 불러왔어요.", new OrderDetailResponse(
                 order.getId(), order.getOrderCode(), order.getStatus(),
@@ -75,7 +76,7 @@ public class OrderQueryController {
                 detail.aheadCount(), detail.cancelable(), items,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
-                order.getFulfillmentType()));
+                order.getFulfillmentType(), detail.refund()));
     }
 
     /**

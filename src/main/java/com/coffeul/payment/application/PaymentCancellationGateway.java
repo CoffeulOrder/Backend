@@ -40,7 +40,19 @@ public class PaymentCancellationGateway {
         if (!supports(payment.provider())) {
             throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
         }
-        if (payment.amount() != claim.amount() || claim.amount() <= 0) {
+        boolean staffRefund = "STAFF_REFUND".equals(claim.requestType());
+        if (!staffRefund && !"ORDER_CANCEL".equals(claim.requestType())) {
+            throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+        }
+        if (staffRefund) {
+            Integer remaining = claim.expectedCancellableAmount();
+            if (remaining == null || claim.amount() <= 0 || claim.amount() > remaining || remaining > payment.amount()) {
+                throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
+            }
+            if (!"STAFF".equals(claim.requestedByType())) {
+                throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
+            }
+        } else if (payment.amount() != claim.amount() || claim.amount() <= 0) {
             throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
         }
         String requester = switch (claim.requestedByType()) {
@@ -53,6 +65,11 @@ public class PaymentCancellationGateway {
         }
         if ("FAKE".equals(payment.provider())) {
             return true;
+        }
+        if (staffRefund) {
+            return portOne.getObject().cancelAmount(new PortOnePaymentClient.CancellationPayment(
+                    payment.paymentId(), payment.transactionId(), payment.storeId(), payment.channelKey(),
+                    payment.amount()), claim.idempotencyKey(), claim.amount(), claim.expectedCancellableAmount());
         }
         return portOne.getObject().cancelFullPayment(new PortOnePaymentClient.CancellationPayment(
                 payment.paymentId(), payment.transactionId(), payment.storeId(), payment.channelKey(),

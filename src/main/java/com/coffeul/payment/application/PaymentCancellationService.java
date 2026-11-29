@@ -78,4 +78,10 @@ public class PaymentCancellationService implements PaymentCancellationApi {
     public Optional<Cancellation> findByOrderId(Long orderId) {
         return repository.findByOrderId(orderId);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RefundSummary> findSummary(Long orderId) {
+        return repository.findSummary(orderId);
+    }
 }

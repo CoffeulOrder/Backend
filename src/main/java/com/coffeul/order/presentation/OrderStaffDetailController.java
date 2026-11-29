@@ -37,7 +37,8 @@ public class OrderStaffDetailController {
         OrderStaffDetailResponse.Timeline timeline = new OrderStaffDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
                 toKst(order.getReadyAt()), toKst(order.getCompletedAt()), toKst(order.getCanceledAt()),
-                toKst(order.getRejectedAt()), toKst(order.getExpiredAt()), toKst(order.getAutoCanceledAt()));
+                toKst(order.getRejectedAt()), toKst(order.getExpiredAt()), toKst(order.getAutoCanceledAt()),
+                toKst(order.getUnclaimedAt()), toKst(order.getPartiallyRefundedAt()), toKst(order.getRefundedAt()));
         List<OrderStaffDetailResponse.History> history = detail.history().stream()
                 .map(entry -> new OrderStaffDetailResponse.History(entry.getFromStatus(), entry.getToStatus(),
                         entry.getActorType(), entry.getReason(), toKst(entry.getCreatedAt())))
@@ -46,7 +47,7 @@ public class OrderStaffDetailController {
                 order.getId(), order.getOrderCode(), order.getStoreId(), detail.customerName(), order.getStatus(),
                 order.getPickupNo(), order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 items, timeline, history, detail.refundStatus(), order.getRejectReasonCode(), order.getRejectReasonDetail(),
-                toKst(Instant.now()), order.getFulfillmentType()));
+                toKst(Instant.now()), order.getFulfillmentType(), detail.refund()));
     }
 
     private OffsetDateTime toKst(Instant instant) {

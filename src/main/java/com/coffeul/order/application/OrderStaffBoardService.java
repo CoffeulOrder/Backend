@@ -55,7 +55,8 @@ public class OrderStaffBoardService {
                 .toList();
     }
 
-    public record HistorySummary(long completed, long canceled, long rejected, long inProgress, long autoCanceled) {
+    public record HistorySummary(long completed, long canceled, long rejected, long inProgress, long autoCanceled,
+                                 long unclaimed, long partiallyRefunded, long refunded) {
     }
 
     public record HistoryLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
@@ -65,7 +66,8 @@ public class OrderStaffBoardService {
                                Instant placedAt, Instant completedAt, String customerName, List<HistoryLine> items,
                                Instant acceptedAt, Instant makingAt, Instant readyAt, Instant canceledAt,
                                Instant rejectedAt, Instant processedAt, String rejectReason, String rejectReasonDetail,
-                               String fulfillmentType, Instant autoCanceledAt) {
+                               String fulfillmentType, Instant autoCanceledAt, Instant unclaimedAt,
+                               Instant partiallyRefundedAt, Instant refundedAt) {
     }
 
     public record HistoryResult(HistorySummary summary, List<HistoryOrder> orders) {
@@ -84,6 +86,9 @@ public class OrderStaffBoardService {
         long rejected = orders.stream().filter(o -> Order.STATUS_REJECTED.equals(o.getStatus())).count();
         long inProgress = orders.stream().filter(o -> IN_PROGRESS_STATUSES.contains(o.getStatus())).count();
         long autoCanceled = orders.stream().filter(o -> Order.STATUS_AUTO_CANCELED.equals(o.getStatus())).count();
+        long unclaimed = orders.stream().filter(o -> Order.STATUS_UNCLAIMED.equals(o.getStatus())).count();
+        long partiallyRefunded = orders.stream().filter(o -> Order.STATUS_PARTIALLY_REFUNDED.equals(o.getStatus())).count();
+        long refunded = orders.stream().filter(o -> Order.STATUS_REFUNDED.equals(o.getStatus())).count();
 
         List<HistoryOrder> history = orders.stream().map(order -> {
             List<OrderStaffItemsReader.Line> lines = items.getOrDefault(order.getId(), List.of());
@@ -93,9 +98,11 @@ public class OrderStaffBoardService {
                             line.quantity(), line.lineAmount())).toList(),
                     order.getAcceptedAt(), order.getMakingAt(), order.getReadyAt(), order.getCanceledAt(),
                     order.getRejectedAt(), processedAt(order), order.getRejectReasonCode(), order.getRejectReasonDetail(),
-                    order.getFulfillmentType(), order.getAutoCanceledAt());
+                    order.getFulfillmentType(), order.getAutoCanceledAt(), order.getUnclaimedAt(),
+                    order.getPartiallyRefundedAt(), order.getRefundedAt());
         }).toList();
-        return new HistoryResult(new HistorySummary(completed, canceled, rejected, inProgress, autoCanceled), history);
+        return new HistoryResult(new HistorySummary(completed, canceled, rejected, inProgress, autoCanceled,
+                unclaimed, partiallyRefunded, refunded), history);
     }
 
     private Map<Long, List<OrderStaffItemsReader.Line>> readItems(List<Order> orders) {
@@ -128,6 +135,9 @@ public class OrderStaffBoardService {
             case Order.STATUS_COMPLETED -> order.getCompletedAt();
             case Order.STATUS_CANCELED -> order.getCanceledAt();
             case Order.STATUS_AUTO_CANCELED -> order.getAutoCanceledAt();
+            case Order.STATUS_UNCLAIMED -> order.getUnclaimedAt();
+            case Order.STATUS_PARTIALLY_REFUNDED -> order.getPartiallyRefundedAt();
+            case Order.STATUS_REFUNDED -> order.getRefundedAt();
             case Order.STATUS_REJECTED -> order.getRejectedAt();
             case Order.STATUS_EXPIRED -> order.getExpiredAt();
             default -> null;
