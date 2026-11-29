@@ -50,3 +50,5 @@
 `OrderFulfillmentIntegrationTest`는 두 값의 실제 저장/응답, 미지정 호환, 잘못된 입력, 멱등성, 직원 세 응답의 값 분리를 검증한다. `OrderRequestMemoRetirementIntegrationTest`는 새 저장/응답 폐기·구 해시 재전송·다른 결제 항목 차단·OpenAPI 제거를 검증한다.
 
 Java 21·실제 MySQL 8.4·UTC JVM으로 관련 시험 및 전체 회귀를 실행한다. 실행 결과는 별도 인수인계에 기록한다.
+
+2026-11-29 로컬 최종 검증: `clean test` 전체 465건 통과, 실패·오류·스킵 0. V4 기존 데이터가 있는 별도 격리 catalog를 V4.1로 올려 주문·메모·해시·결제·대사·이력 보존과 수령방법 제약도 확인했다. 실제 앱·원격 DB 적용·배포 검증은 별도다.
