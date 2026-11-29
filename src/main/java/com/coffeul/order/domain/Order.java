@@ -199,7 +199,19 @@ public class Order {
     }
 
     public String getFulfillmentType() {
-        return fulfillmentType;
+        return fulfillmentType == null ? fulfillmentTypeFromLegacyMemo(requestMemo) : fulfillmentType;
+    }
+
+    /** 과거 Android가 전용으로 보낸 두 태그만 읽는다. 자유 문장·부분 문자열로는 추정하지 않는다. */
+    public static String fulfillmentTypeFromLegacyMemo(String memo) {
+        if (memo == null) {
+            return null;
+        }
+        return switch (memo.strip()) {
+            case "[매장 섭취]" -> FULFILLMENT_DINE_IN;
+            case "[테이크아웃]" -> FULFILLMENT_TAKEOUT;
+            default -> null;
+        };
     }
 
     public Instant getAcceptedAt() {
