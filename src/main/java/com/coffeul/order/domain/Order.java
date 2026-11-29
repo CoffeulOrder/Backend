@@ -295,14 +295,14 @@ public class Order {
 
     public boolean isRequestTimeoutDue(Instant now) {
         return STATUS_REQUESTED.equals(status) && placedAt != null
-                && !placedAt.plus(Duration.ofMinutes(10)).isAfter(now);
+                && !placedAt.plus(Duration.ofMinutes(5)).isAfter(now);
     }
 
-    /** 접수 후 10분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
+    /** 접수 후 5분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
     public void autoCancelRequested(Instant now) {
         requireStatus(STATUS_REQUESTED);
         if (!isRequestTimeoutDue(now)) {
-            throw new IllegalArgumentException("접수 대기 10분이 지나지 않았다.");
+            throw new IllegalArgumentException("접수 대기 5분이 지나지 않았다.");
         }
         status = STATUS_AUTO_CANCELED;
         autoCanceledAt = now;
