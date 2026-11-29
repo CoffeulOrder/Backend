@@ -1,0 +1,46 @@
+package com.coffeul.order.application;
+
+import com.coffeul.order.domain.Order;
+import com.coffeul.order.domain.OrderStatusHistory;
+import com.coffeul.order.infrastructure.OrderRepository;
+import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
+import com.coffeul.payment.api.PaymentCancellationApi;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.Objects;
+
+@Service
+public class OrderRequestTimeoutService {
+
+    public static final String REASON = "접수 대기 10분 초과";
+
+    private final OrderRepository orders;
+    private final OrderStatusHistoryRepository history;
+    private final PaymentCancellationApi refunds;
+
+    public OrderRequestTimeoutService(OrderRepository orders, OrderStatusHistoryRepository history,
+                                      PaymentCancellationApi refunds) {
+        this.orders = orders;
+        this.history = history;
+        this.refunds = refunds;
+    }
+
+    /** 주문 → 결제 잠금 순서. 외부 PG 호출 없이 상태·이력·환불 요청만 원자적으로 저장한다. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean cancelIfOverdue(Long orderId, Instant now) {
+        Objects.requireNonNull(now, "now");
+        Order order = orders.findByIdForUpdate(orderId).orElse(null);
+        if (order == null || !order.isRequestTimeoutDue(now)) {
+            return false;
+        }
+        order.autoCancelRequested(now);
+        refunds.requestOrderRequestTimeout(orderId, order.getTotalAmount());
+        orders.save(order);
+        history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_AUTO_CANCELED,
+                "SYSTEM", null, REASON));
+        return true;
+    }
+}

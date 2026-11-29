@@ -37,7 +37,7 @@ public class OrderStaffDetailController {
         OrderStaffDetailResponse.Timeline timeline = new OrderStaffDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
                 toKst(order.getReadyAt()), toKst(order.getCompletedAt()), toKst(order.getCanceledAt()),
-                toKst(order.getRejectedAt()), toKst(order.getExpiredAt()));
+                toKst(order.getRejectedAt()), toKst(order.getExpiredAt()), toKst(order.getAutoCanceledAt()));
         List<OrderStaffDetailResponse.History> history = detail.history().stream()
                 .map(entry -> new OrderStaffDetailResponse.History(entry.getFromStatus(), entry.getToStatus(),
                         entry.getActorType(), entry.getReason(), toKst(entry.getCreatedAt())))

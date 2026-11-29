@@ -59,7 +59,8 @@ public class OrderStaffBoardController {
         OrderStaffBoardService.HistoryResult result = orderStaffBoardService.listByDate(authUser, storeId, businessDate);
 
         OrderHistoryResponse.Summary summary = new OrderHistoryResponse.Summary(
-                result.summary().completed(), result.summary().canceled(), result.summary().rejected(), result.summary().inProgress());
+                result.summary().completed(), result.summary().canceled(), result.summary().rejected(), result.summary().inProgress(),
+                result.summary().autoCanceled());
         List<OrderHistoryResponse.Item> items = result.orders().stream()
                 .map(order -> new OrderHistoryResponse.Item(order.orderId(), order.pickupNo(), order.status(),
                         order.totalAmount(), order.itemSummary(), toKst(order.placedAt()), toKst(order.completedAt()),
@@ -67,7 +68,7 @@ public class OrderStaffBoardController {
                                 line.menuName(), line.options(), line.unitPrice(), line.quantity(), line.lineAmount())).toList(),
                         toKst(order.acceptedAt()), toKst(order.makingAt()), toKst(order.readyAt()),
                         toKst(order.canceledAt()), toKst(order.rejectedAt()), toKst(order.processedAt()),
-                        order.rejectReason(), order.rejectReasonDetail(), order.fulfillmentType()))
+                        order.rejectReason(), order.rejectReasonDetail(), order.fulfillmentType(), toKst(order.autoCanceledAt())))
                 .toList();
         return ApiResponse.success("주문 내역을 불러왔어요.", new OrderHistoryResponse(businessDate, summary, items));
     }

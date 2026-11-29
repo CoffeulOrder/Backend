@@ -21,7 +21,8 @@ public record OrderStaffDetailResponse(Long orderId, String orderCode, Long stor
 
     public record Timeline(OffsetDateTime placedAt, OffsetDateTime acceptedAt, OffsetDateTime makingAt,
                            OffsetDateTime readyAt, OffsetDateTime completedAt, OffsetDateTime canceledAt,
-                           OffsetDateTime rejectedAt, OffsetDateTime expiredAt) {
+                           OffsetDateTime rejectedAt, OffsetDateTime expiredAt,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime autoCanceledAt) {
     }
 
     public record History(String fromStatus, String toStatus, String actorType, String reason,

@@ -19,7 +19,7 @@ public class OrderStaffDetailService {
 
     private static final Set<String> STAFF_VISIBLE_STATUSES = Set.of(
             Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED, Order.STATUS_MAKING, Order.STATUS_READY,
-            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED);
+            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED);
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;

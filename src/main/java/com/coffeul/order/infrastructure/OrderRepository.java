@@ -44,6 +44,23 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findTop100ByStatusAndExpiresAtLessThan(String status, Instant threshold);
 
+    interface RequestTimeoutCandidate {
+        Long getId();
+
+        Instant getPlacedAt();
+    }
+
+    /** 건별 실패가 첫 페이지를 계속 점유하지 않도록 접수 시각·ID로 다음 배치를 찾는다. */
+    @Query("""
+            SELECT o.id AS id, o.placedAt AS placedAt FROM Order o
+            WHERE o.status = 'REQUESTED' AND o.placedAt <= :threshold
+                AND (:afterPlacedAt IS NULL OR o.placedAt > :afterPlacedAt
+                    OR (o.placedAt = :afterPlacedAt AND o.id > :afterId))
+            ORDER BY o.placedAt ASC, o.id ASC
+            """)
+    List<RequestTimeoutCandidate> findRequestTimeoutCandidates(@Param("threshold") Instant threshold,
+            @Param("afterPlacedAt") Instant afterPlacedAt, @Param("afterId") Long afterId, Pageable pageable);
+
     /** MS-20: 접수 ~ 픽업 대기 주문을 접수순으로. */
     List<Order> findByStoreIdAndStatusInOrderByPlacedAtAsc(Long storeId, Collection<String> statuses);
 

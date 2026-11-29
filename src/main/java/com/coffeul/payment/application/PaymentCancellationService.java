@@ -38,6 +38,12 @@ public class PaymentCancellationService implements PaymentCancellationApi {
         return requestCancellation(orderId, amount, "SYSTEM", "주문 만료 후 결제 확인");
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Cancellation requestOrderRequestTimeout(Long orderId, int amount) {
+        return requestCancellation(orderId, amount, "SYSTEM", "접수 대기 10분 초과");
+    }
+
     private Cancellation requestCancellation(Long orderId, int amount, String actor, String reason) {
         if (reason == null || reason.isBlank() || reason.length() > 200) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);

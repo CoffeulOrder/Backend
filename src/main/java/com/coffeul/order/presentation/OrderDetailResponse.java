@@ -21,6 +21,7 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
 
     public record Timeline(OffsetDateTime placedAt, OffsetDateTime acceptedAt, OffsetDateTime makingAt,
                             OffsetDateTime readyAt, OffsetDateTime completedAt, OffsetDateTime canceledAt,
-                            OffsetDateTime rejectedAt) {
+                            OffsetDateTime rejectedAt,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime autoCanceledAt) {
     }
 }

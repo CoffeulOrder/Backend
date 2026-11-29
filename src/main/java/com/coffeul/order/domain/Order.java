@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -23,6 +24,7 @@ public class Order {
     public static final String STATUS_READY = "READY";
     public static final String STATUS_COMPLETED = "COMPLETED";
     public static final String STATUS_CANCELED = "CANCELED";
+    public static final String STATUS_AUTO_CANCELED = "AUTO_CANCELED";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
 
@@ -105,6 +107,9 @@ public class Order {
     /** 고객 취소(MS-19) 시 기록하는 시각. */
     @Column(name = "canceled_at")
     private Instant canceledAt;
+
+    @Column(name = "auto_canceled_at")
+    private Instant autoCanceledAt;
 
     @Column(name = "rejected_at")
     private Instant rejectedAt;
@@ -245,6 +250,10 @@ public class Order {
         return canceledAt;
     }
 
+    public Instant getAutoCanceledAt() {
+        return autoCanceledAt;
+    }
+
     public Instant getRejectedAt() {
         return rejectedAt;
     }
@@ -282,6 +291,21 @@ public class Order {
         requireStatus(STATUS_REQUESTED);
         status = STATUS_CANCELED;
         canceledAt = now;
+    }
+
+    public boolean isRequestTimeoutDue(Instant now) {
+        return STATUS_REQUESTED.equals(status) && placedAt != null
+                && !placedAt.plus(Duration.ofMinutes(10)).isAfter(now);
+    }
+
+    /** 접수 후 10분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
+    public void autoCancelRequested(Instant now) {
+        requireStatus(STATUS_REQUESTED);
+        if (!isRequestTimeoutDue(now)) {
+            throw new IllegalArgumentException("접수 대기 10분이 지나지 않았다.");
+        }
+        status = STATUS_AUTO_CANCELED;
+        autoCanceledAt = now;
     }
 
     /** MS-23 매장 거절: 접수 대기 주문을 사유와 함께 거절한다. */

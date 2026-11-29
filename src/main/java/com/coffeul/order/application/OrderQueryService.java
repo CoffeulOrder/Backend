@@ -35,7 +35,7 @@ public class OrderQueryService {
     private static final List<String> ACTIVE_STATUSES = List.of(
             Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED, Order.STATUS_MAKING, Order.STATUS_READY);
     private static final List<String> HISTORY_STATUSES = List.of(
-            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED);
+            Order.STATUS_COMPLETED, Order.STATUS_CANCELED, Order.STATUS_REJECTED, Order.STATUS_AUTO_CANCELED);
 
     public enum ListFilter {
         ALL, ACTIVE, HISTORY
@@ -112,7 +112,7 @@ public class OrderQueryService {
         boolean cancelable = Order.STATUS_REQUESTED.equals(order.getStatus());
 
         String refundStatus = Order.STATUS_CANCELED.equals(order.getStatus()) || Order.STATUS_REJECTED.equals(order.getStatus())
-                || Order.STATUS_EXPIRED.equals(order.getStatus())
+                || Order.STATUS_EXPIRED.equals(order.getStatus()) || Order.STATUS_AUTO_CANCELED.equals(order.getStatus())
                 ? cancellations.findByOrderId(orderId).map(PaymentCancellationApi.Cancellation::status).orElse(null)
                 : null;
         return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus);
