@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -111,6 +114,68 @@ class MenuImageUploadIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(multipart(url(otherStoreId)).file(file("a.png", "image/png", TestImages.png()))
                         .header("Authorization", ownerAuth))
                 .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "OWNER,INACTIVE", "OWNER,DELETED", "OWNER,ROLE_CHANGED", "OWNER,MERCHANT_CHANGED",
+            "STAFF,INACTIVE", "STAFF,DELETED", "STAFF,ROLE_CHANGED", "STAFF,MERCHANT_CHANGED",
+            "ADMIN,INACTIVE", "ADMIN,DELETED", "ADMIN,ROLE_CHANGED"
+    })
+    void changedAccountCannotUploadWithPreviouslyIssuedToken(String role, String change) throws Exception {
+        TestFixtures fixtures = new TestFixtures(jdbcTemplate);
+        Long accountMerchantId = role.equals("ADMIN") ? null : merchantId;
+        long accountId = fixtures.createStaffAccount(accountMerchantId, role,
+                "img-revoked-" + UUID.randomUUID(), "pw1234!!", "검증계정", "ACTIVE");
+        if (role.equals("STAFF")) {
+            fixtures.createStaffStore(accountId, storeId);
+        }
+        String previousAuth = authFor(new AuthUser(accountId, AuthUser.SubjectType.STAFF,
+                AuthUser.Role.valueOf(role), null, accountMerchantId));
+        switch (change) {
+            case "INACTIVE" -> jdbcTemplate.update("UPDATE staff_account SET status='INACTIVE' WHERE id=?", accountId);
+            case "DELETED" -> {
+                jdbcTemplate.update("DELETE FROM staff_store WHERE staff_account_id=?", accountId);
+                jdbcTemplate.update("DELETE FROM staff_account WHERE id=?", accountId);
+            }
+            case "ROLE_CHANGED" -> jdbcTemplate.update("UPDATE staff_account SET role=?, merchant_id=? WHERE id=?",
+                    role.equals("OWNER") ? "STAFF" : "OWNER", merchantId, accountId);
+            case "MERCHANT_CHANGED" -> {
+                long newMerchantId = fixtures.createMerchant(
+                        String.format("%010d", UUID.randomUUID().hashCode() & 0x7fffffff), new BigDecimal("0.0300"));
+                jdbcTemplate.update("UPDATE staff_account SET merchant_id=? WHERE id=?", newMerchantId, accountId);
+            }
+            default -> throw new IllegalArgumentException("Unknown account change: " + change);
+        }
+        long before = storedImageCount();
+
+        mockMvc.perform(multipart(url(storeId)).file(file("a.jpg", "image/jpeg", TestImages.jpeg()))
+                        .header("Authorization", previousAuth))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AUTH_004"));
+
+        assertThat(storedImageCount()).isEqualTo(before);
+    }
+
+    @Test
+    void activeAdminWithoutMerchantCanUpload() throws Exception {
+        long adminId = new TestFixtures(jdbcTemplate).createStaffAccount(null, "ADMIN",
+                "img-admin-" + UUID.randomUUID(), "pw1234!!", "운영자", "ACTIVE");
+        String adminAuth = authFor(new AuthUser(adminId, AuthUser.SubjectType.STAFF, AuthUser.Role.ADMIN, null, null));
+
+        mockMvc.perform(multipart(url(storeId)).file(file("a.jpg", "image/jpeg", TestImages.jpeg()))
+                        .header("Authorization", adminAuth))
+                .andExpect(status().isOk());
+    }
+
+    private long storedImageCount() throws Exception {
+        Path storeDirectory = Path.of(localDir).resolve("menus").resolve(Long.toString(storeId));
+        if (!Files.exists(storeDirectory)) {
+            return 0;
+        }
+        try (Stream<Path> files = Files.walk(storeDirectory)) {
+            return files.filter(Files::isRegularFile).count();
+        }
     }
 
     @Test

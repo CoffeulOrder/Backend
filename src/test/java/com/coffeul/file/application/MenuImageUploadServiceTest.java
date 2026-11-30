@@ -1,6 +1,7 @@
 package com.coffeul.file.application;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.StaffCredentialPort;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.error.ErrorCode;
@@ -45,13 +46,17 @@ class MenuImageUploadServiceTest {
                 throw new BusinessException(StoreErrorCode.FORBIDDEN);
             }
         };
+        StaffCredentialPort staffCredentialPort = mock(StaffCredentialPort.class);
+        when(staffCredentialPort.findById(STAFF.id())).thenReturn(Optional.of(
+                new StaffCredentialPort.StaffCredential(STAFF.id(), "STAFF", STAFF.merchantId(),
+                        "직원", "", true, 0, null)));
         MenuImageStorage storage = (key, content, contentType) -> {
             if (storageBroken) {
                 throw new MenuImageStorageException("저장소 장애", new RuntimeException("boom"));
             }
             stored.add(new Stored(key, content, contentType));
         };
-        return new MenuImageUploadService(storeQueryApi, policy, storage, 1024, "https://cdn.test");
+        return new MenuImageUploadService(storeQueryApi, policy, staffCredentialPort, storage, 1024, "https://cdn.test");
     }
 
     @Test
