@@ -15,7 +15,7 @@ import java.util.Objects;
 @Service
 public class OrderRequestTimeoutService {
 
-    public static final String REASON = "접수 대기 5분 초과";
+    public static final String REASON = "접수 대기 3분 초과";
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
