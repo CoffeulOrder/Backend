@@ -63,6 +63,18 @@ coffeul:
   business-zone: Asia/Seoul
   cdn:
     base-url: ${CDN_BASE_URL:}
+  app:
+    # B25 서비스 점검 · 앱 최소 버전 (GET /api/v1/app/status). 비워 두면 점검 아님 · 강제 업데이트 없음.
+    maintenance:
+      active: ${APP_MAINTENANCE_ACTIVE:false}
+      message: ${APP_MAINTENANCE_MESSAGE:}
+      # 끝나는 예정 시각. ISO-8601(예: 2026-12-01T06:00:00+09:00). 안내용 — 지나도 자동으로 꺼지지 않는다.
+      ends-at: ${APP_MAINTENANCE_ENDS_AT:}
+    minimum-versions:
+      customer-android: ${APP_MIN_VERSION_CUSTOMER_ANDROID:}
+      customer-ios: ${APP_MIN_VERSION_CUSTOMER_IOS:}
+      staff-android: ${APP_MIN_VERSION_STAFF_ANDROID:}
+      staff-ios: ${APP_MIN_VERSION_STAFF_IOS:}
 
 ---
 spring:
