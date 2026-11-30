@@ -6,6 +6,7 @@ import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.response.ApiResponse;
 import com.coffeul.file.api.FileErrorCode;
 import com.coffeul.file.application.MenuImageUploadService;
+import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -30,7 +31,7 @@ public class MenuImageController {
     }
 
     @PostMapping("/api/v1/staff/stores/{storeId}/menu-images")
-    public ApiResponse<MenuImageUploadResponse> upload(AuthUser authUser, @PathVariable Long storeId,
+    public ApiResponse<MenuImageUploadResponse> upload(@Parameter(hidden = true) AuthUser authUser, @PathVariable Long storeId,
                                                        @RequestPart(value = "file", required = false) MultipartFile file) {
         MenuImageUploadService.UploadedMenuImage uploaded = uploadService.upload(authUser, storeId, bytesOf(file));
         return ApiResponse.success("사진을 올렸어요.",
