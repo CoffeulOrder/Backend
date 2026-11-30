@@ -119,6 +119,11 @@
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>sesv2</artifactId>
     </dependency>
+    <!-- 메뉴 사진 저장 (FILE_STORAGE=s3일 때만 실제로 쓰인다) -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>s3</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.security</groupId>
