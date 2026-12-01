@@ -9,11 +9,11 @@ import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
 import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.payment.api.PaymentErrorCode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
-import java.util.Map;
+import java.time.Clock;
 
 @Service
 public class OrderCancelService {
@@ -22,13 +22,15 @@ public class OrderCancelService {
     private final OrderStatusHistoryRepository history;
     private final MemberStatusApi members;
     private final PaymentCancellationApi payments;
+    private final Clock clock;
 
     public OrderCancelService(OrderRepository orders, OrderStatusHistoryRepository history,
-                              MemberStatusApi members, PaymentCancellationApi payments) {
+                              MemberStatusApi members, PaymentCancellationApi payments, ObjectProvider<Clock> clocks) {
         this.orders = orders;
         this.history = history;
         this.members = members;
         this.payments = payments;
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
     public record Result(Order order, PaymentCancellationApi.Cancellation cancellation) {
@@ -48,10 +50,9 @@ public class OrderCancelService {
             return new Result(order, cancellation);
         }
         try {
-            order.cancel(Instant.now());
+            order.cancel(clock.instant());
         } catch (InvalidOrderTransitionException ex) {
-            throw BusinessException.withData(OrderErrorCode.INVALID_TRANSITION,
-                    OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", ex.currentStatus()));
+            throw OrderErrorCode.transitionConflict(ex);
         }
 
         // 환불 요청과 취소 상태를 함께 저장한 뒤, 별도 작업이 PG에 전액 취소를 요청한다.

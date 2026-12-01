@@ -1,5 +1,6 @@
 package com.coffeul.order.domain;
 
+import com.coffeul.store.api.PickupHoldPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -30,6 +31,7 @@ public class Order {
     public static final String STATUS_REFUNDED = "REFUNDED";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
+    public static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(3);
 
     public static final String FULFILLMENT_DINE_IN = "DINE_IN";
     public static final String FULFILLMENT_TAKEOUT = "TAKEOUT";
@@ -100,6 +102,9 @@ public class Order {
 
     @Column(name = "ready_at")
     private Instant readyAt;
+
+    @Column(name = "cleanup_available_at")
+    private Instant cleanupAvailableAt;
 
     @Column(name = "completed_at")
     private Instant completedAt;
@@ -281,7 +286,10 @@ public class Order {
     public Instant getUnclaimedAt() { return unclaimedAt; }
 
     public Instant getCleanupAvailableAt() {
-        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(20));
+        if (cleanupAvailableAt != null) {
+            return cleanupAvailableAt;
+        }
+        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(PickupHoldPolicy.DEFAULT_MINUTES));
     }
 
     public Instant getPartiallyRefundedAt() { return partiallyRefundedAt; }
@@ -315,21 +323,36 @@ public class Order {
 
     /** MS-22 수락: REQUESTED → ACCEPTED. */
     public void accept(Instant now) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
         status = STATUS_ACCEPTED;
         acceptedAt = now;
     }
 
     /** MS-19 고객 취소: 매장이 수락하기 전 REQUESTED에서만 취소한다. */
     public void cancel(Instant now) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
         status = STATUS_CANCELED;
         canceledAt = now;
     }
 
     public boolean isRequestTimeoutDue(Instant now) {
         return STATUS_REQUESTED.equals(status) && placedAt != null
-                && !placedAt.plus(Duration.ofMinutes(3)).isAfter(now);
+                && !getRequestDeadlineAt().isAfter(now);
+    }
+
+    public Instant getRequestDeadlineAt() {
+        return placedAt == null ? null : placedAt.plus(REQUEST_TIMEOUT);
+    }
+
+    public boolean isCustomerCancelable(Instant now) {
+        return STATUS_REQUESTED.equals(status) && !isRequestTimeoutDue(now);
+    }
+
+    private void requireOpenRequest(Instant now) {
+        requireStatus(STATUS_REQUESTED);
+        if (isRequestTimeoutDue(now)) {
+            throw new InvalidOrderTransitionException(status, getRequestDeadlineAt());
+        }
     }
 
     /** 접수 후 3분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
@@ -373,7 +396,7 @@ public class Order {
 
     /** MS-23 매장 거절: 접수 대기 주문을 사유와 함께 거절한다. */
     public void reject(Instant now, OrderRejectReason reason, String detail) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
         recordRejection(now, reason, detail);
     }
 
@@ -398,10 +421,11 @@ public class Order {
     }
 
     /** MS-25 픽업 대기: MAKING → READY. */
-    public void markReady(Instant now) {
+    public void markReady(Instant now, Instant cleanupAvailableAt) {
         requireStatus(STATUS_MAKING);
         status = STATUS_READY;
         readyAt = now;
+        this.cleanupAvailableAt = cleanupAvailableAt;
     }
 
     /** MS-26 픽업 완료: READY → COMPLETED. */

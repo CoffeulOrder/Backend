@@ -47,7 +47,7 @@ public class OrderStaffBoardController {
                                 .map(line -> new OrderBoardResponse.LineItem(line.menuName(), line.options(), line.quantity()))
                                 .toList(),
                         order.customerName(), toKst(order.acceptedAt()), toKst(order.readyAt()), order.totalAmount(),
-                        order.fulfillmentType()))
+                        order.fulfillmentType(), toKst(order.requestDeadlineAt()), toKst(order.cleanupAvailableAt())))
                 .toList();
         return ApiResponse.success("진행 중 주문을 불러왔어요.", new OrderBoardResponse(toKst(now), items));
     }

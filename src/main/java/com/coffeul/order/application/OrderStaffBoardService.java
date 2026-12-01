@@ -37,7 +37,7 @@ public class OrderStaffBoardService {
 
     public record BoardOrder(Long orderId, String orderCode, Short pickupNo, String status, Instant placedAt,
                              List<BoardLine> items, String customerName, Instant acceptedAt, Instant readyAt,
-                             int totalAmount, String fulfillmentType) {
+                             int totalAmount, String fulfillmentType, Instant requestDeadlineAt, Instant cleanupAvailableAt) {
     }
 
     @Transactional(readOnly = true)
@@ -51,7 +51,8 @@ public class OrderStaffBoardService {
                 order.getStatus(), order.getPlacedAt(), items.getOrDefault(order.getId(), List.of()).stream()
                         .map(line -> new BoardLine(line.menuName(), line.options(), line.quantity())).toList(),
                 customerName(order, names), order.getAcceptedAt(), order.getReadyAt(), order.getTotalAmount(),
-                order.getFulfillmentType()))
+                order.getFulfillmentType(), Order.STATUS_REQUESTED.equals(order.getStatus()) ? order.getRequestDeadlineAt() : null,
+                Order.STATUS_READY.equals(order.getStatus()) ? order.getCleanupAvailableAt() : null))
                 .toList();
     }
 

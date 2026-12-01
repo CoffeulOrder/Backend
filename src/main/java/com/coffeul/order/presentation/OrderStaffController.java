@@ -42,8 +42,9 @@ public class OrderStaffController {
     @PostMapping("/api/v1/staff/orders/{orderId}/ready")
     public ResponseEntity<ApiResponse<OrderReadyResponse>> ready(AuthUser authUser, @PathVariable Long orderId) {
         Order order = orderStaffActionService.ready(authUser, orderId);
-        return ResponseEntity.ok(ApiResponse.success("픽업 대기로 바꿨어요. 고객에게 알렸어요.",
-                new OrderReadyResponse(order.getId(), order.getStatus(), toKst(order.getReadyAt()))));
+        return ResponseEntity.ok(ApiResponse.success("픽업 대기로 바꿨어요.",
+                new OrderReadyResponse(order.getId(), order.getStatus(), toKst(order.getReadyAt()),
+                        toKst(order.getCleanupAvailableAt()))));
     }
 
     @PostMapping("/api/v1/staff/orders/{orderId}/complete")
