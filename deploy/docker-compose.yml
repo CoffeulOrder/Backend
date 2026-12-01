@@ -16,6 +16,9 @@ services:
       - caddy-config:/config
     depends_on:
       - backend
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
 
   backend:
     image: ormo-backend:${IMAGE_TAG:-latest}

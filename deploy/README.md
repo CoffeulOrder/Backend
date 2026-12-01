@@ -42,7 +42,11 @@ sudo -i && cd /opt/ormo/Backend/deploy
 ./rollback.sh <태그>   # docker images ormo-backend 에서 고른 태그로
 ```
 
-DB 스키마는 되돌아가지 않는다(Flyway는 앞으로만 간다). 새 마이그레이션이 컬럼을 지웠다면 아래 3번까지 해야 한다.
+서버가 3분 안에 UP이 되어야 성공으로 끝난다. 성공하면 방금까지 돌던 태그가 "직전"이 되므로, 인자 없이 한 번 더 실행하면 원래 버전으로 돌아온다. 배포와 같은 잠금을 써서 자동 배포와 겹치지 않는다.
+
+DB 스키마는 되돌아가지 않는다(Flyway는 앞으로만 간다). 옛 코드는 자기보다 새 스키마를 경고만 남기고 받아들이지만, 새 마이그레이션이 컬럼을 지웠거나 기본값 없는 필수 컬럼을 추가했다면 옛 코드의 쓰기가 실패할 수 있다. 그때는 아래 3번까지 해야 한다.
+
+2026-12-01 실측: 스키마 V8 상태에서 V4 시절 이미지(`f2f2220`)로 롤백 → 21초 만에 UP, 다시 `f818f97`로 복귀 → 21초 만에 UP. 옛 코드로 주문·결제 쓰기까지는 해 보지 않았다.
 
 **2. 컨테이너가 죽었을 때**
 
@@ -73,6 +77,24 @@ docker compose start backend
 ```
 
 2026-11-11 첫 검증: 31개 테이블 복구, 행 수 전부 일치.
+
+## 알림
+
+SNS 주제 `ormo-dev-alerts`를 구독한 메일로 간다. 받는 사람 추가·삭제는 AWS 콘솔 SNS → 주제 → 구독에서 한다(메일의 확인 링크를 눌러야 받기 시작한다).
+
+| 무엇을 | 어디서 잡나 | 언제 울리나 |
+| --- | --- | --- |
+| EC2가 죽음 | CloudWatch 경보 `ormo-api-status-check-failed` | 상태 검사가 2분 연속 실패하거나 지표가 끊김 |
+| API가 응답 안 함 | `healthcheck.sh` (cron 5분) | `https://api.orso.it.kr/actuator/health` 2번 연속 실패 |
+| 백업 실패 | `backup.sh` | 덤프·업로드가 실패한 즉시 |
+| 백업이 아예 안 돎 | `healthcheck.sh` | 마지막 성공이 26시간보다 오래됨 |
+| 디스크 부족 | `healthcheck.sh` | `/` 사용률 85% 초과 |
+
+같은 장애로 반복해서 울리지 않는다. 장애가 시작될 때 한 번, 복구될 때 한 번 온다. 서버에 한 번만 설치한다:
+
+```bash
+echo '*/5 * * * * root /opt/ormo/Backend/deploy/healthcheck.sh >> /var/log/ormo-health.log 2>&1' | sudo tee /etc/cron.d/ormo-health
+```
 
 ## 가짜 데이터 다시 넣기
 
