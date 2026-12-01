@@ -57,6 +57,7 @@ public class VerificationController {
         return VerificationPurpose.parse(raw)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.VALIDATION_FAILED,
                         CommonErrorCode.VALIDATION_FAILED.message(),
-                        List.of(new ApiResponse.FieldError("purpose", "SIGNUP 또는 PASSWORD_RESET이어야 해요."))));
+                        List.of(new ApiResponse.FieldError(
+                                "purpose", "SIGNUP, PASSWORD_RESET, STUDENT_REVERIFY 중 하나여야 해요."))));
     }
 }

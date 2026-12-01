@@ -13,6 +13,8 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByEmail(String email);
 
+    boolean existsByNickname(String nickname);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select member from Member member where member.id = :id")
     Optional<Member> findByIdForUpdate(@Param("id") Long id);

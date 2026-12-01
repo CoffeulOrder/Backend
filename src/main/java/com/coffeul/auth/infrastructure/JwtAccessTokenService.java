@@ -1,6 +1,7 @@
 package com.coffeul.auth.infrastructure;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.StudentTerm;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import io.jsonwebtoken.Claims;
@@ -37,8 +38,8 @@ public class JwtAccessTokenService {
         this.ttl = Duration.ofMinutes(ttlMinutes);
     }
 
-    public long ttlSeconds() {
-        return ttl.toSeconds();
+    public long ttlSeconds(AuthUser user, Instant now) {
+        return Duration.between(now, expirationOf(user, now)).toSeconds();
     }
 
     public String encode(AuthUser user, Instant now) {
@@ -47,7 +48,7 @@ public class JwtAccessTokenService {
                 .claim(CLAIM_TYPE, user.type().name())
                 .claim(CLAIM_ROLE, user.role().name())
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(ttl)));
+                .expiration(Date.from(expirationOf(user, now)));
         if (user.schoolId() != null) {
             builder.claim(CLAIM_SCHOOL, user.schoolId());
         }
@@ -57,12 +58,28 @@ public class JwtAccessTokenService {
         return builder.signWith(key).compact();
     }
 
+    private Instant expirationOf(AuthUser user, Instant now) {
+        Instant expiration = now.plus(ttl);
+        if (user.type() == AuthUser.SubjectType.MEMBER) {
+            Instant termEnd = StudentTerm.at(now).endsAt();
+            if (termEnd.isBefore(expiration)) {
+                return termEnd;
+            }
+        }
+        return expiration;
+    }
+
     /** Authorization 헤더의 access 토큰을 검증하고 AuthUser로 되돌린다. 무효 · 만료면 C002(401). */
     public AuthUser decode(String token) {
         try {
             Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
             Long id = Long.valueOf(claims.getSubject());
             AuthUser.SubjectType type = AuthUser.SubjectType.valueOf(claims.get(CLAIM_TYPE, String.class));
+            Date issuedAt = claims.getIssuedAt();
+            if (type == AuthUser.SubjectType.MEMBER
+                    && (issuedAt == null || !StudentTerm.at(Instant.now()).contains(issuedAt.toInstant()))) {
+                throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+            }
             AuthUser.Role role = AuthUser.Role.valueOf(claims.get(CLAIM_ROLE, String.class));
             Long schoolId = claims.get(CLAIM_SCHOOL, Long.class);
             Long merchantId = claims.get(CLAIM_MERCHANT, Long.class);

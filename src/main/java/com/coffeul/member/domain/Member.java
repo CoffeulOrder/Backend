@@ -27,8 +27,14 @@ public class Member {
     @Column(name = "password_hash", length = 100)
     private String passwordHash;
 
-    @Column(name = "name", nullable = false, length = 30)
+    @Column(name = "name", length = 30)
     private String name;
+
+    @Column(name = "nickname", length = 9)
+    private String nickname;
+
+    @Column(name = "student_verified_at")
+    private Instant studentVerifiedAt;
 
     @Column(name = "status", nullable = false, length = 20)
     private String status = "ACTIVE";
@@ -53,12 +59,13 @@ public class Member {
     }
 
     /** SM-3 가입 (REQ-U-001). 학교는 인증 토큰에 묶인 이메일 도메인으로 이미 정해져서 넘어온다. */
-    public static Member register(Long schoolId, String email, String passwordHash, String name) {
+    public static Member register(Long schoolId, String email, String passwordHash, String nickname, Instant verifiedAt) {
         Member member = new Member();
         member.schoolId = schoolId;
         member.email = email;
         member.passwordHash = passwordHash;
-        member.name = name;
+        member.nickname = nickname;
+        member.studentVerifiedAt = verifiedAt;
         member.status = "ACTIVE";
         return member;
     }
@@ -79,8 +86,20 @@ public class Member {
         return passwordHash;
     }
 
-    public String getName() {
-        return name;
+    public String getDisplayName() {
+        return nickname == null ? name : nickname;
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public Instant getStudentVerifiedAt() {
+        return studentVerifiedAt;
+    }
+
+    public void recordStudentVerification(Instant verifiedAt) {
+        this.studentVerifiedAt = verifiedAt;
     }
 
     public String getStatus() {
@@ -132,6 +151,8 @@ public class Member {
         this.email = null;
         this.passwordHash = null;
         this.name = "탈퇴회원";
+        this.nickname = null;
+        this.studentVerifiedAt = null;
         this.status = "WITHDRAWN";
         this.withdrawnAt = now;
         this.failedLoginCount = 0;

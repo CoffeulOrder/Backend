@@ -44,10 +44,10 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<MemberLoginResponse>> login(@Valid @RequestBody MemberLoginRequest request) {
-        MemberLoginService.Result result = memberLoginService.login(request.email(), request.password());
+        MemberLoginService.Result result = memberLoginService.login(request.email(), request.password(), request.verificationToken());
         MemberLoginResponse body = new MemberLoginResponse(
                 result.tokens().accessToken(), result.tokens().refreshToken(), result.tokens().expiresIn(),
-                new MemberLoginResponse.MemberSummary(result.memberId(), result.name(), result.schoolId()));
+                new MemberLoginResponse.MemberSummary(result.memberId(), result.name(), result.nickname(), result.schoolId()));
         return ResponseEntity.ok(ApiResponse.success("로그인했어요.", body));
     }
 

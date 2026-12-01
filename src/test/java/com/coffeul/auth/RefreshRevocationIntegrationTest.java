@@ -175,7 +175,7 @@ class RefreshRevocationIntegrationTest extends AbstractIntegrationTest {
             rotating.countDown();
             if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Test rotation was not released");
             return call.callRealMethod();
-        }).when(target).rotate(any(AuthUser.class), anyString());
+        }).when(target).rotate(any(AuthUser.class), anyString(), any(Instant.class));
         try (var pool = Executors.newFixedThreadPool(2)) {
             var rotation = pool.submit(() -> rotated(first));
             assertThat(rotating.await(5, TimeUnit.SECONDS)).isTrue();
@@ -194,7 +194,7 @@ class RefreshRevocationIntegrationTest extends AbstractIntegrationTest {
             assertRejected(first);
             assertRejected(renewed);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM refresh_token WHERE subject_type='MEMBER' "
-                    + "AND subject_id=? AND revoked_at IS NULL", Integer.class, memberId)).isZero();
+                    + "AND subject_id=? AND revoked_at IS NULL", Integer.class, memberId)).isEqualTo("CHANGE".equals(action) ? 1 : 0);
         } finally {
             release.countDown();
         }

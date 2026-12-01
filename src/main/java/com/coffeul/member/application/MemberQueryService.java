@@ -30,7 +30,7 @@ public class MemberQueryService {
         SchoolLookupPort.SchoolInfo school = schoolLookupPort.findById(member.getSchoolId())
                 .orElseGet(() -> new SchoolLookupPort.SchoolInfo(member.getSchoolId(), null, null));
 
-        return new Result(member.getId(), member.getName(), member.getEmail(), school, member.getCreatedAt());
+        return new Result(member.getId(), member.getDisplayName(), member.getNickname(), member.getEmail(), school, member.getCreatedAt());
     }
 
     /**
@@ -49,7 +49,7 @@ public class MemberQueryService {
         return member;
     }
 
-    public record Result(Long memberId, String name, String email,
+    public record Result(Long memberId, String name, String nickname, String email,
                          SchoolLookupPort.SchoolInfo school, Instant createdAt) {
     }
 }
