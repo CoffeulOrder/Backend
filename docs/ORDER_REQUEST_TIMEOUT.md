@@ -24,8 +24,8 @@
 3. 같은 사유와 `SYSTEM` 주체의 상태 변경 이력 저장.
 
 환불 요청이나 이력 저장이 실패하면 주문 상태까지 롤백된다. SYSTEM 작업은 고객·직원 계정의 활성 여부를 조건으로 사용하지 않는다.
-수락·고객 취소·거절도 같은 주문 잠금을 사용하므로 먼저 커밋한 상태가 유지된다. 자동 취소가 먼저 처리되면 후속 직원 동작과 고객 취소는 기존 `OD006`과 `currentStatus=AUTO_CANCELED`로 실패한다.
-스케줄러 처리 전 수락이 먼저 확정되면 자동 취소는 건너뛴다. 수락 API 자체에 별도의 3분 제한은 추가하지 않는다.
+수락·고객 취소·거절은 같은 주문 잠금을 사용한다. 180초 전에 확정된 상태 전이는 유지한다. 아직 `REQUESTED`인 주문의 180초 경계부터 세 동작은 `409/OD006`으로 차단한다.
+배치 전 409에는 실제 `currentStatus=REQUESTED`, `requestDeadlineAt`, `cancelable=false`를 제공한다. 배치가 상태를 저장한 뒤에는 `currentStatus=AUTO_CANCELED`다. 상태·이력·환불 요청 저장은 같은 배치 트랜잭션이 담당한다.
 
 `OrderRequestTimeoutJob.cancelOverdue(now)`는 호출당 기준 시각을 고정하고 `(placedAt, id)` 오름차순으로 조회한다.
 성공·상태 변경에 따른 건너뜀·건별 실패 모두 커서를 전진시켜 같은 실행에서 동일 실패 행을 반복 처리하지 않는다.
@@ -48,7 +48,8 @@
 
 ## 고객·직원 조회 계약
 
-- 고객 목록의 `ALL`·`HISTORY`에 `AUTO_CANCELED`를 포함하고 `ACTIVE`에서는 제외한다. 고객 상세는 `timeline.autoCanceledAt`, `refundStatus`, `cancelable=false`를 반환한다.
+- 고객 목록의 `ALL`·`HISTORY`에 `AUTO_CANCELED`를 포함하고 `ACTIVE`에서는 제외한다. 고객 상세의 `cancelable`은 주문이 `REQUESTED`여도 180초부터 `false`이며, 자동취소 이후에는 `timeline.autoCanceledAt`과 `refundStatus`를 제공한다.
+- 직원 진행 목록의 `requestDeadlineAt`과 `serverTime`으로 연결 복구 뒤 대기 기한을 표시한다.
 - 직원 진행 중 목록에서는 제외한다. 날짜별 내역에 `AUTO_CANCELED`, `autoCanceledAt`, `processedAt=autoCanceledAt`을 제공한다.
 - 직원 내역의 기존 `summary.canceled`는 고객 취소만 센다. 별도 `summary.autoCanceled`로 자동 취소 건수를 제공한다.
 - 직원 상세는 `timeline.autoCanceledAt`, SYSTEM 처리 이력, `refundStatus`를 제공한다. 기존 고객 취소·거절 시각 필드를 자동 취소 시각으로 덮어쓰지 않는다.

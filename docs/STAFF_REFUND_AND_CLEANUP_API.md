@@ -203,9 +203,9 @@ DB는 기존 UTC 저장 방식을 유지한다. 남은 시간·버튼 가능 여
 
 `POST /api/v1/staff/orders/{orderId}/cleanup` — 본문·요청 키가 필요하지 않다.
 
-직원이 직접 호출하며 자동 정리 작업은 추가하지 않는다. `READY`이고 `readyAt + 20분 <= 서버 시각`일 때 정리한다.
-보관 기본20분은 이번 변경에서 유지하며 서버 설정화·향후 매장별10~30분 확장은 후속 범위다.
-준비 시각이 09:30이면 정확히 09:50부터 가능하다. 주문 상태·`unclaimedAt`·STAFF 상태 이력만 저장하며 환불을 요청하지 않는다.
+직원이 직접 호출한다. `READY`이고 서버 시각이 주문의 `cleanupAvailableAt`에 도달했을 때 정리한다.
+기한은 조리 완료 시점에 `readyAt + 매장 보관 시간`으로 계산하고 설정된 마감이 더 이르면 마감으로 제한한다. 기본 보관은 20분이다. 마감이 더 이르지 않으면 09:30 준비 주문은 09:50부터 정리할 수 있다. 기존 준비 주문은 저장된 기한이 없으면 `readyAt + 20분`을 사용한다. 새로 저장한 매장 설정은 이후 준비되는 주문에 적용한다.
+주문 상태·`unclaimedAt`·STAFF 상태 이력을 저장한다. 환불은 별도 요청으로 처리한다.
 
 ```json
 {
@@ -215,7 +215,7 @@ DB는 기존 UTC 저장 방식을 유지한다. 남은 시간·버튼 가능 여
 }
 ```
 
-아직 20분이 지나지 않았거나 상태가 맞지 않으면 `409/OD006`이다. `data.currentStatus`, 준비 시각이 있으면 `data.cleanupAvailableAt`을 제공한다.
+아직 기한에 도달하지 않았거나 상태가 맞지 않으면 `409/OD006`이다. `data.currentStatus`, 준비 시각이 있으면 `data.cleanupAvailableAt`을 제공한다.
 
 ```json
 {
@@ -226,6 +226,13 @@ DB는 기존 UTC 저장 방식을 유지한다. 남은 시간·버튼 가능 여
 
 이미 `unclaimedAt`이 기록돼 있으면 200으로 현재 주문 상태와 기존 정리 시각을 반환한다. 정리 후 부분·전액 환불됐더라도 상태를 UNCLAIMED로 되돌리지 않고 이력·환불도 추가하지 않는다.
 접근 권한 검사는 재전송에도 적용한다.
+
+### 매장별 픽업 보관 설정
+
+- `GET /api/v1/staff/stores/{storeId}/pickup-hold-settings`는 범위 내 OWNER·STAFF가 조회한다. `PATCH`는 범위 내 OWNER가 전체 요일 설정을 저장한다.
+- 응답은 `holdMinutes`, `minHoldMinutes`, `maxHoldMinutes`, `days`를 제공한다. `days`에는 월요일 1부터 일요일 7까지 `openTime`, `closeTime`, `lastOrderTime`, `closed`가 들어간다.
+- PATCH가 받는 `holdMinutes`는 최소 5분, 최대는 영업일 중 가장 짧은 `closeTime - lastOrderTime`이다. 매장 일정을 정하기 전에는 기본값 20분을 반환한다. 열려 있는 요일의 마감과 라스트오더를 입력한 뒤 설정을 저장할 수 있다.
+- `ready` 응답과 사장님 진행 중 목록의 `cleanupAvailableAt`, 고객 `READY` 상세의 `pickupDeadline`은 같은 저장 시각을 제공한다.
 
 ## 주요 오류
 
