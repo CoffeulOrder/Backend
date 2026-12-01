@@ -4,6 +4,7 @@ import com.coffeul.AbstractIntegrationTest;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.RefundOrderStatePort;
 import com.coffeul.payment.application.PaymentCancellationGateway;
 import com.coffeul.payment.application.PaymentCancellationProcessor;
 import com.coffeul.payment.infrastructure.PaymentCancellationRepository;
@@ -31,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -47,6 +49,7 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PaymentCancellationApi api;
     @Autowired PaymentCancellationRepository repository;
+    @Autowired RefundOrderStatePort orderState;
     @Autowired PaymentCancellationProcessor processor;
     @Autowired PlatformTransactionManager transactionManager;
     private TransactionTemplate transaction;
@@ -336,11 +339,8 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     void leasePreventsConcurrentCallAndStaleClaimCannotRegressSuccess() throws Exception {
         long order = approved("INICIS_V2");
         var client = mock(PortOnePaymentClient.class);
-        var refund = queuePortOne(order, client);
-        // Both workers can have read the same candidate before either obtains its lease.
-        var sameCandidate = spy(repository);
-        doReturn(List.of(refund.cancellationId())).when(sameCandidate).dueIds(anyString(), any(Instant.class), anyInt());
-        var worker = portOneWorker(client, sameCandidate);
+        queuePortOne(order, client);
+        var worker = portOneWorker(client);
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         when(client.cancelFullPayment(any(), anyString(), eq("CUSTOMER"), eq("고객 요청"))).thenAnswer(call -> {
@@ -463,11 +463,17 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private PaymentCancellationProcessor portOneWorker(PortOnePaymentClient client) {
-        return portOneWorker(client, repository);
-    }
-
-    private PaymentCancellationProcessor portOneWorker(PortOnePaymentClient client, PaymentCancellationRepository candidates) {
-        return new PaymentCancellationProcessor(candidates,
+        // Keep the real due/claim logic and prevent other fixtures in the shared MySQL catalog reaching this mock PG.
+        var storeQueue = new PaymentCancellationRepository(jdbc, orderState) {
+            @Override
+            public List<Long> dueIds(String provider, Instant now, int limit) {
+                var storeIds = Set.copyOf(jdbc.queryForList("""
+                        SELECT c.id FROM payment_cancel c JOIN payment p ON p.id = c.payment_id WHERE p.store_id = ?
+                        """, Long.class, store));
+                return super.dueIds(provider, now, Integer.MAX_VALUE).stream().filter(storeIds::contains).limit(limit).toList();
+            }
+        };
+        return new PaymentCancellationProcessor(storeQueue,
                 gateway(new MockEnvironment().withProperty("coffeul.payment.gateway", "portone"), client),
                 transactionManager, false, 20, 60, 1);
     }
