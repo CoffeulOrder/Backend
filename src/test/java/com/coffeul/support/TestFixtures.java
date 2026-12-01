@@ -134,9 +134,9 @@ public class TestFixtures {
     }
 
     public long createMember(long schoolId, String email, String status) {
-        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`, `student_verified_at`) " +
-                        "VALUES (?, ?, ?, ?, ?, ?)",
-                schoolId, email, "{bcrypt}테스트해시", "테스트회원", status, businessClock.instant());
+        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`) " +
+                        "VALUES (?, ?, ?, ?, ?)",
+                schoolId, email, "{bcrypt}테스트해시", "테스트회원", status);
     }
 
     public long createMemberWithPassword(long schoolId, String email, String rawPassword, String status) {
