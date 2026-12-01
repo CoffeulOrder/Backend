@@ -26,7 +26,15 @@ main() {
   if git ls-files --error-unmatch docker-compose.yml >/dev/null 2>&1 && ! git cat-file -e "$TARGET:deploy/docker-compose.yml" 2>/dev/null; then
     echo "[deploy] $REF 에는 deploy/ 가 없다. 옛 버전은 ./rollback.sh <태그> 로 되돌려라." >&2; exit 1
   fi
+  RUNNING_SUM=$(sha256sum "$0" | cut -d' ' -f1)
   git checkout --quiet --force --detach "$TARGET"
+  # 이 스크립트 자체가 바뀐 커밋이면 새 스크립트로 다시 시작한다. 안 그러면 이미 읽어 둔 옛 내용이 끝까지 돌아서,
+  # 새로 추가한 설정(.env 줄)이 다음 배포 때에야 반영된다. 한 번만 다시 시작한다(무한 반복 방지).
+  if [ "${ORMO_DEPLOY_RESTARTED:-}" != 1 ] && [ "$(sha256sum "$0" | cut -d' ' -f1)" != "$RUNNING_SUM" ]; then
+    echo "[deploy] 배포 스크립트가 바뀌었다. 새 스크립트로 다시 시작한다."
+    exec 9>&-
+    ORMO_DEPLOY_RESTARTED=1 exec "$0" "$TARGET"
+  fi
   SHA=$(git rev-parse --short HEAD)
   PREV=$(cat .current-tag 2>/dev/null || echo "")
 
