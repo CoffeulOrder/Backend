@@ -16,7 +16,8 @@ public record OrderCreateResponse(
         int subtotalAmount,
         int discountAmount,
         int totalAmount,
-        PaymentInfo payment
+        PaymentInfo payment,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String fulfillmentType
 ) {
     public record LineItem(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
     }

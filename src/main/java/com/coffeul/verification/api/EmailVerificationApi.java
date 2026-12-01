@@ -1,7 +1,9 @@
 package com.coffeul.verification.api;
 
+import java.time.Instant;
+
 /**
- * 인증 토큰을 실제로 쓰는 쪽(member의 SM-3 가입 · SM-6 비밀번호 재설정)이 호출하는 접점.
+ * 회원가입 · 비밀번호 재설정 · 재학생 재인증에서 인증 토큰을 소비하는 접점.
  * 토큰은 한 번만 쓸 수 있고(consumed_at), 용도가 다르면 통하지 않는다 (REQ-EV-005).
  */
 public interface EmailVerificationApi {
@@ -14,6 +16,9 @@ public interface EmailVerificationApi {
      */
     VerifiedEmail consume(String verificationToken, VerificationPurpose purpose);
 
-    record VerifiedEmail(String email, Long schoolId) {
+    /** 같은 이메일·학교에서 이번 학기에 확인한 증명만 한 번 소비한다. 일치하지 않으면 소비하지 않는다. */
+    boolean tryConsumeStudentReverification(String token, String email, Long schoolId, Instant termStartedAt, Instant now);
+
+    record VerifiedEmail(String email, Long schoolId, Instant verifiedAt) {
     }
 }

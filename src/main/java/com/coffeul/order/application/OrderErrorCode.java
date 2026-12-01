@@ -1,6 +1,10 @@
 package com.coffeul.order.application;
 
+import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.ErrorCode;
+import com.coffeul.order.domain.InvalidOrderTransitionException;
+
+import java.util.Map;
 
 /** 주문 생성(MS-16) 실패 코드 — api.py 원본 그대로. */
 public enum OrderErrorCode implements ErrorCode {
@@ -13,7 +17,8 @@ public enum OrderErrorCode implements ErrorCode {
     IDEMPOTENCY_CONFLICT(409, "OD010", "같은 요청 키로 다른 주문을 보낼 수 없어요."),
     MEMBER_NOT_USABLE(403, "AUTH_005", "이용할 수 없는 계정이에요."),
     ORDER_NOT_FOUND(404, "OD005", "주문을 찾을 수 없어요."),
-    INVALID_TRANSITION(409, "OD006", "지금 상태에서는 할 수 없는 요청이에요.");
+    INVALID_TRANSITION(409, "OD006", "지금 상태에서는 할 수 없는 요청이에요."),
+    REQUEST_TIMEOUT_POLICY_NOT_READY(503, "OD011", "주문 접수 설정을 확인하고 있어요.");
 
     private final int status;
     private final String code;
@@ -23,6 +28,21 @@ public enum OrderErrorCode implements ErrorCode {
         this.status = status;
         this.code = code;
         this.message = message;
+    }
+
+    static BusinessException transitionConflict(InvalidOrderTransitionException exception) {
+        if (exception.requestDeadlineAt() != null) {
+            return BusinessException.withData(INVALID_TRANSITION, "수락 대기 시간이 지났어요.", Map.of(
+                    "currentStatus", exception.currentStatus(),
+                    "requestDeadlineAt", exception.requestDeadlineAt(),
+                    "cancelable", false));
+        }
+        return transitionConflict(exception.currentStatus());
+    }
+
+    static BusinessException transitionConflict(String currentStatus) {
+        return BusinessException.withData(INVALID_TRANSITION, INVALID_TRANSITION.message(),
+                Map.of("currentStatus", currentStatus));
     }
 
     @Override

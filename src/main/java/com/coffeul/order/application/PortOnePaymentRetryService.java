@@ -24,7 +24,8 @@ import java.util.Set;
 @ConditionalOnProperty(name = "coffeul.payment.gateway", havingValue = "portone")
 public class PortOnePaymentRetryService {
     private static final Set<String> PLACED = Set.of(Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED,
-            Order.STATUS_MAKING, Order.STATUS_READY, Order.STATUS_COMPLETED);
+            Order.STATUS_MAKING, Order.STATUS_READY, Order.STATUS_COMPLETED,
+            Order.STATUS_UNCLAIMED, Order.STATUS_PARTIALLY_REFUNDED);
     private final OrderRepository orders;
     private final OrderLineRepository lines;
     private final MemberStatusApi members;

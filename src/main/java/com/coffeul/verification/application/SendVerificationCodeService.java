@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -68,9 +69,9 @@ public class SendVerificationCodeService {
         if (purpose == VerificationPurpose.SIGNUP && registered) {
             throw new BusinessException(VerificationErrorCode.EMAIL_ALREADY_REGISTERED);
         }
-        // 가입되지 않은 이메일로 비밀번호를 재설정하려 하면 가입 여부를 숨기려고 똑같이 200을 주고 메일만 보내지 않는다 (명세 메모).
+        // 미가입 주소의 재설정·재인증 요청은 같은 응답으로 처리하며 메일만 생략한다.
         // 단 행은 그대로 만든다 — 안 그러면 "가입된 이메일만 60초 제한에 걸린다"는 차이로 가입 여부가 그대로 드러난다.
-        boolean deliver = purpose != VerificationPurpose.PASSWORD_RESET || registered;
+        boolean deliver = purpose == VerificationPurpose.SIGNUP || registered;
 
         String code = VerificationCodeGenerator.generate();
         verificationRepository.save(EmailVerification.issue(
@@ -79,7 +80,7 @@ public class SendVerificationCodeService {
         if (deliver) {
             deliver(email, purpose, code);
         } else {
-            log.info("인증코드 발송 생략 — 가입되지 않은 이메일의 비밀번호 재설정 요청 (purpose={})", purpose);
+            log.info("인증코드 발송 생략 — 가입되지 않은 이메일의 요청 (purpose={})", purpose);
         }
 
         return new Result(email, properties.codeTtlSeconds(), properties.resendIntervalSeconds());
@@ -123,6 +124,6 @@ public class SendVerificationCodeService {
     }
 
     private String normalize(String email) {
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

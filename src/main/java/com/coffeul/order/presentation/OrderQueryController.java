@@ -40,7 +40,7 @@ public class OrderQueryController {
     public ApiResponse<OrderListResponse> list(AuthUser authUser,
                                                 @RequestParam(defaultValue = "0") int page,
                                                 @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size,
-                                                @Parameter(description = "ALL은 만료 주문 제외, ACTIVE는 접수~픽업 대기, HISTORY는 완료·취소·거절",
+                                                @Parameter(description = "ALL은 만료 주문 제외, ACTIVE는 접수~픽업 대기, HISTORY는 완료·고객 취소·자동 취소·거절",
                                                         schema = @Schema(allowableValues = {"ALL", "ACTIVE", "HISTORY"}, defaultValue = "ALL"))
                                                 @RequestParam(required = false) String filter) {
         Long memberId = customerId(authUser);
@@ -67,14 +67,17 @@ public class OrderQueryController {
         OrderDetailResponse.Timeline timeline = new OrderDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
                 toKst(order.getReadyAt()), toKst(order.getCompletedAt()), toKst(order.getCanceledAt()),
-                toKst(order.getRejectedAt()));
+                toKst(order.getRejectedAt()), toKst(order.getAutoCanceledAt()), toKst(order.getUnclaimedAt()),
+                toKst(order.getPartiallyRefundedAt()), toKst(order.getRefundedAt()));
 
         return ApiResponse.success("주문을 불러왔어요.", new OrderDetailResponse(
                 order.getId(), order.getOrderCode(), order.getStatus(),
                 new OrderDetailResponse.Store(order.getStoreId(), detail.storeName()), order.getPickupNo(),
                 detail.aheadCount(), detail.cancelable(), items,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
-                order.getRequestMemo(), order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail()));
+                order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
+                order.getFulfillmentType(), detail.refund(),
+                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
     }
 
     /**

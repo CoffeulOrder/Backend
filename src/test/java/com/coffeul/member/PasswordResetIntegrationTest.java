@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
@@ -81,17 +82,41 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void 재설정하면_로그인_잠금이_풀린다() throws Exception {
-        // 5회 틀려서 15분 잠긴 상태를 만든다 (rules.py AUTH_SPEC).
-        for (int i = 0; i < 5; i++) {
-            login("wrong-password1");
+    void 인증된_재설정에_성공해야_15분_잠금과_실패_횟수가_초기화된다() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            login("wrong-password1").andExpect(status().isUnauthorized());
         }
-        login("coffee1234").andExpect(status().isLocked());
+        Instant beforeFifthFailure = Instant.now();
+        MvcResult locked = login("wrong-password1")
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.code").value("AUTH_002"))
+                .andReturn();
+        Instant afterFifthFailure = Instant.now();
+        Instant lockedUntil = Instant.parse(objectMapper.readTree(locked.getResponse().getContentAsString())
+                .path("data").path("lockedUntil").asText());
+        assertThat(lockedUntil).isBetween(beforeFifthFailure.plus(15, ChronoUnit.MINUTES),
+                afterFifthFailure.plus(15, ChronoUnit.MINUTES));
 
-        mockMvc.perform(resetRequest(issuePasswordResetToken(), "latte5678"))
+        Timestamp storedLock = storedLoginLock();
+        assertThat(storedLock).isNotNull();
+        assertThat(storedLoginFailureCount()).isEqualTo(5);
+        String token = issuePasswordResetToken();
+
+        mockMvc.perform(resetRequest(UUID.randomUUID().toString(), "latte5678"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("EV008"));
+        mockMvc.perform(resetRequest(token, "short1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("U002"));
+        login("coffee1234").andExpect(status().isLocked());
+        assertThat(storedLoginLock()).isEqualTo(storedLock);
+        assertThat(storedLoginFailureCount()).isEqualTo(5);
+
+        mockMvc.perform(resetRequest(token, "latte5678"))
                 .andExpect(status().isOk());
 
-        // 잠금이 안 풀리면 재설정하고도 15분을 더 기다려야 해서 재설정한 의미가 없다.
+        assertThat(storedLoginLock()).isNull();
+        assertThat(storedLoginFailureCount()).isZero();
         login("latte5678").andExpect(status().isOk());
     }
 
@@ -143,6 +168,14 @@ class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     }
 
     // ---------- 헬퍼 ----------
+
+    private Timestamp storedLoginLock() {
+        return jdbcTemplate.queryForObject("SELECT locked_until FROM member WHERE id = ?", Timestamp.class, memberId);
+    }
+
+    private Integer storedLoginFailureCount() {
+        return jdbcTemplate.queryForObject("SELECT failed_login_count FROM member WHERE id = ?", Integer.class, memberId);
+    }
 
     private String issuePasswordResetToken() throws Exception {
         return issueToken(email, "PASSWORD_RESET");

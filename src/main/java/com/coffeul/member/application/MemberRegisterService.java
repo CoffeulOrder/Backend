@@ -1,6 +1,7 @@
 package com.coffeul.member.application;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.StudentTerm;
 import com.coffeul.auth.api.TokenIssuer;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
@@ -12,6 +13,8 @@ import com.coffeul.member.infrastructure.MemberRepository;
 import com.coffeul.member.infrastructure.TermsAgreementRepository;
 import com.coffeul.verification.api.EmailVerificationApi;
 import com.coffeul.verification.api.VerificationPurpose;
+import com.coffeul.verification.api.VerificationErrorCode;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,28 +38,30 @@ public class MemberRegisterService {
     private final SchoolLookupPort schoolLookupPort;
     private final PasswordEncoder passwordEncoder;
     private final TokenIssuer tokenIssuer;
+    private final NicknameService nicknames;
 
     public MemberRegisterService(EmailVerificationApi emailVerificationApi,
                                   MemberRepository memberRepository,
                                   TermsAgreementRepository termsAgreementRepository,
                                   SchoolLookupPort schoolLookupPort,
                                   PasswordEncoder passwordEncoder,
-                                  TokenIssuer tokenIssuer) {
+                                  TokenIssuer tokenIssuer, NicknameService nicknames) {
         this.emailVerificationApi = emailVerificationApi;
         this.memberRepository = memberRepository;
         this.termsAgreementRepository = termsAgreementRepository;
         this.schoolLookupPort = schoolLookupPort;
         this.passwordEncoder = passwordEncoder;
         this.tokenIssuer = tokenIssuer;
+        this.nicknames = nicknames;
     }
 
-    public record Command(String verificationToken, String name, String password, List<Agreement> agreements) {
+    public record Command(String verificationToken, String nickname, String password, List<Agreement> agreements) {
 
         public record Agreement(TermsType type, String version, boolean agreed) {
         }
     }
 
-    public record Result(Long memberId, String name, String email, SchoolLookupPort.SchoolInfo school,
+    public record Result(Long memberId, String nickname, String email, SchoolLookupPort.SchoolInfo school,
                          TokenIssuer.TokenPair tokens) {
     }
 
@@ -67,6 +72,7 @@ public class MemberRegisterService {
             throw new BusinessException(MemberErrorCode.PASSWORD_POLICY_VIOLATION);
         }
         requireAllRequiredTermsAgreed(command.agreements());
+        String nickname = nicknames.validateAvailable(command.nickname());
 
         // 이메일은 요청에서 받지 않는다 — 인증 토큰에 묶인 것을 쓴다 (다른 이메일로 바꿔치기 방지).
         EmailVerificationApi.VerifiedEmail verified =
@@ -75,17 +81,29 @@ public class MemberRegisterService {
         if (memberRepository.findByEmail(verified.email()).isPresent()) {
             throw new BusinessException(MemberErrorCode.EMAIL_ALREADY_REGISTERED);
         }
-
-        Member member = Member.register(verified.schoolId(), verified.email(),
-                passwordEncoder.encode(command.password()), command.name());
-        try {
-            // 위의 조회와 저장 사이에 같은 이메일이 들어올 수 있다. 최종 방어는 uk_member_email이다.
-            memberRepository.saveAndFlush(member);
-        } catch (DataIntegrityViolationException e) {
-            throw new BusinessException(MemberErrorCode.EMAIL_ALREADY_REGISTERED);
+        Instant now = Instant.now();
+        if (!StudentTerm.at(now).contains(verified.verifiedAt())) {
+            throw new BusinessException(VerificationErrorCode.VERIFICATION_TOKEN_INVALID);
         }
 
-        Instant now = Instant.now();
+        Member member = Member.register(verified.schoolId(), verified.email(),
+                passwordEncoder.encode(command.password()), nickname, verified.verifiedAt());
+        try {
+            // 닉네임과 이메일의 동시 등록은 DB 유니크 제약에서 판정한다.
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            if (e.getCause() instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                String constraint = violation.getConstraintName();
+                if (constraint.endsWith("uk_member_nickname")) {
+                    throw new BusinessException(MemberErrorCode.NICKNAME_ALREADY_REGISTERED);
+                }
+                if (constraint.endsWith("uk_member_email")) {
+                    throw new BusinessException(MemberErrorCode.EMAIL_ALREADY_REGISTERED);
+                }
+            }
+            throw e;
+        }
+
         command.agreements().stream()
                 .filter(Command.Agreement::agreed)
                 .map(agreement -> TermsAgreement.of(member.getId(), agreement.type(), agreement.version(), now))
@@ -96,9 +114,9 @@ public class MemberRegisterService {
 
         // 토큰을 만드는 코드는 auth 뒤에만 있다 — 회원 모듈은 JWT를 모른다 (rules.py AUTH_SPEC).
         TokenIssuer.TokenPair tokens = tokenIssuer.issue(new AuthUser(
-                member.getId(), AuthUser.SubjectType.MEMBER, AuthUser.Role.CUSTOMER, member.getSchoolId(), null));
+                member.getId(), AuthUser.SubjectType.MEMBER, AuthUser.Role.CUSTOMER, member.getSchoolId(), null), now);
 
-        return new Result(member.getId(), member.getName(), member.getEmail(), school, tokens);
+        return new Result(member.getId(), nickname, member.getEmail(), school, tokens);
     }
 
     private void requireAllRequiredTermsAgreed(List<Command.Agreement> agreements) {

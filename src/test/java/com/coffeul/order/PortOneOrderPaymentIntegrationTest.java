@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Base64;
@@ -101,6 +102,40 @@ class PortOneOrderPaymentIntegrationTest extends AbstractIntegrationTest {
         confirm(order, customer).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REQUESTED"));
         verify(portOne, times(1)).getPaidPayment(order.paymentId(), PORTONE_STORE);
         assertApprovedOnce(order);
+    }
+
+    @Test
+    void paymentConfirmationSnapshotsTheCurrentDatabaseTimeoutForEachPlacedOrder() throws Exception {
+        int originalTimeout = jdbc.queryForObject("SELECT timeout_seconds FROM order_request_timeout_policy "
+                + "WHERE policy_key='ORDER_ACCEPTANCE'", Integer.class);
+        try {
+            setOrderAcceptanceTimeout(180);
+            Checkout first = create(UUID.randomUUID().toString(), 201);
+            assertThat(requestDeadline(first)).isNull();
+
+            // 결제창을 여는 시각과 실제 접수 시작 시각 사이의 정책 변경은 첫 주문에 적용된다.
+            setOrderAcceptanceTimeout(75);
+            when(portOne.getPaidPayment(first.paymentId(), PORTONE_STORE)).thenReturn(paid(first, AMOUNT, CHANNEL));
+            confirm(first, customer).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("REQUESTED"));
+            LocalDateTime firstDeadline = requestDeadline(first);
+            assertThat(firstDeadline).isEqualTo(placedAt(first).plusSeconds(75));
+
+            setOrderAcceptanceTimeout(300);
+            Checkout next = create(UUID.randomUUID().toString(), 201);
+            when(portOne.getPaidPayment(next.paymentId(), PORTONE_STORE)).thenReturn(paid(next, AMOUNT, CHANNEL));
+            confirm(next, customer).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("REQUESTED"));
+            assertThat(requestDeadline(next)).isEqualTo(placedAt(next).plusSeconds(300));
+
+            confirm(first, customer).andExpect(status().isOk());
+            assertThat(requestDeadline(first)).isEqualTo(firstDeadline);
+            verify(portOne, times(1)).getPaidPayment(first.paymentId(), PORTONE_STORE);
+            assertApprovedOnce(first);
+            assertApprovedOnce(next);
+        } finally {
+            setOrderAcceptanceTimeout(originalTimeout);
+        }
     }
 
     @Test
@@ -310,6 +345,19 @@ class PortOneOrderPaymentIntegrationTest extends AbstractIntegrationTest {
         mac.init(new SecretKeySpec(Base64.getDecoder().decode(TEST_SIGNING_KEY), "HmacSHA256"));
         byte[] signed = mac.doFinal(("webhook-test-id." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8));
         return "v1," + Base64.getEncoder().encodeToString(signed);
+    }
+
+    private void setOrderAcceptanceTimeout(int seconds) {
+        assertThat(jdbc.update("UPDATE order_request_timeout_policy SET timeout_seconds=? WHERE policy_key='ORDER_ACCEPTANCE'",
+                seconds)).isEqualTo(1);
+    }
+
+    private LocalDateTime requestDeadline(Checkout order) {
+        return jdbc.queryForObject("SELECT request_deadline_at FROM orders WHERE id=?", LocalDateTime.class, order.id());
+    }
+
+    private LocalDateTime placedAt(Checkout order) {
+        return jdbc.queryForObject("SELECT placed_at FROM orders WHERE id=?", LocalDateTime.class, order.id());
     }
 
     private PaidPayment paid(Checkout order, long amount, String channel) {

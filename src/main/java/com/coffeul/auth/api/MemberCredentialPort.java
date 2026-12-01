@@ -10,12 +10,19 @@ public interface MemberCredentialPort {
 
     Optional<MemberCredential> findById(Long memberId);
 
+    /** 로그인·갱신·명시적 폐기는 같은 회원 행을 먼저 잠가 순서를 보장한다. */
+    Optional<MemberCredential> findByEmailForUpdate(String email);
+
+    Optional<MemberCredential> findByIdForUpdate(Long memberId);
+
     void recordLoginSuccess(Long memberId, Instant now);
 
     /** 실패 1회를 반영한다. lockedUntil이 null이 아니면 이번 실패로 잠금까지 같이 건다. */
     void recordLoginFailure(Long memberId, Instant now, Instant lockedUntil);
 
-    record MemberCredential(Long memberId, Long schoolId, String name, String passwordHash, boolean active,
-                             int failedLoginCount, Instant lockedUntil) {
+    boolean tryReverifyStudent(Long memberId, String token, Instant termStartedAt, Instant now);
+
+    record MemberCredential(Long memberId, Long schoolId, String name, String nickname, String passwordHash, boolean active,
+                             int failedLoginCount, Instant lockedUntil, Instant studentVerifiedAt) {
     }
 }

@@ -46,7 +46,8 @@ public class OrderStaffBoardController {
                         order.items().stream()
                                 .map(line -> new OrderBoardResponse.LineItem(line.menuName(), line.options(), line.quantity()))
                                 .toList(),
-                        order.requestMemo()))
+                        order.customerName(), toKst(order.acceptedAt()), toKst(order.readyAt()), order.totalAmount(),
+                        order.fulfillmentType(), toKst(order.requestDeadlineAt()), toKst(order.cleanupAvailableAt())))
                 .toList();
         return ApiResponse.success("진행 중 주문을 불러왔어요.", new OrderBoardResponse(toKst(now), items));
     }
@@ -58,10 +59,18 @@ public class OrderStaffBoardController {
         OrderStaffBoardService.HistoryResult result = orderStaffBoardService.listByDate(authUser, storeId, businessDate);
 
         OrderHistoryResponse.Summary summary = new OrderHistoryResponse.Summary(
-                result.summary().completed(), result.summary().canceled(), result.summary().rejected(), result.summary().inProgress());
+                result.summary().completed(), result.summary().canceled(), result.summary().rejected(), result.summary().inProgress(),
+                result.summary().autoCanceled(), result.summary().unclaimed(), result.summary().partiallyRefunded(),
+                result.summary().refunded());
         List<OrderHistoryResponse.Item> items = result.orders().stream()
                 .map(order -> new OrderHistoryResponse.Item(order.orderId(), order.pickupNo(), order.status(),
-                        order.totalAmount(), order.itemSummary(), toKst(order.placedAt()), toKst(order.completedAt())))
+                        order.totalAmount(), order.itemSummary(), toKst(order.placedAt()), toKst(order.completedAt()),
+                        order.customerName(), order.items().stream().map(line -> new OrderHistoryResponse.LineItem(
+                                line.menuName(), line.options(), line.unitPrice(), line.quantity(), line.lineAmount())).toList(),
+                        toKst(order.acceptedAt()), toKst(order.makingAt()), toKst(order.readyAt()),
+                        toKst(order.canceledAt()), toKst(order.rejectedAt()), toKst(order.processedAt()),
+                        order.rejectReason(), order.rejectReasonDetail(), order.fulfillmentType(), toKst(order.autoCanceledAt()),
+                        toKst(order.unclaimedAt()), toKst(order.partiallyRefundedAt()), toKst(order.refundedAt())))
                 .toList();
         return ApiResponse.success("주문 내역을 불러왔어요.", new OrderHistoryResponse(businessDate, summary, items));
     }

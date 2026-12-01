@@ -1,5 +1,6 @@
 package com.coffeul.order.domain;
 
+import com.coffeul.store.api.PickupHoldPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -8,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -23,8 +25,14 @@ public class Order {
     public static final String STATUS_READY = "READY";
     public static final String STATUS_COMPLETED = "COMPLETED";
     public static final String STATUS_CANCELED = "CANCELED";
+    public static final String STATUS_AUTO_CANCELED = "AUTO_CANCELED";
+    public static final String STATUS_UNCLAIMED = "UNCLAIMED";
+    public static final String STATUS_PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED";
+    public static final String STATUS_REFUNDED = "REFUNDED";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
+    public static final String FULFILLMENT_DINE_IN = "DINE_IN";
+    public static final String FULFILLMENT_TAKEOUT = "TAKEOUT";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -57,6 +65,9 @@ public class Order {
     @Column(name = "request_memo", length = 100)
     private String requestMemo;
 
+    @Column(name = "fulfillment_type", length = 20)
+    private String fulfillmentType;
+
     @Column(name = "withdrawal_limit_agreed_at", nullable = false)
     private Instant withdrawalLimitAgreedAt;
 
@@ -81,6 +92,9 @@ public class Order {
     @Column(name = "placed_at")
     private Instant placedAt;
 
+    @Column(name = "request_deadline_at")
+    private Instant requestDeadlineAt;
+
     @Column(name = "accepted_at")
     private Instant acceptedAt;
 
@@ -89,6 +103,9 @@ public class Order {
 
     @Column(name = "ready_at")
     private Instant readyAt;
+
+    @Column(name = "cleanup_available_at")
+    private Instant cleanupAvailableAt;
 
     @Column(name = "completed_at")
     private Instant completedAt;
@@ -99,6 +116,18 @@ public class Order {
     /** 고객 취소(MS-19) 시 기록하는 시각. */
     @Column(name = "canceled_at")
     private Instant canceledAt;
+
+    @Column(name = "auto_canceled_at")
+    private Instant autoCanceledAt;
+
+    @Column(name = "unclaimed_at")
+    private Instant unclaimedAt;
+
+    @Column(name = "partially_refunded_at")
+    private Instant partiallyRefundedAt;
+
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
 
     @Column(name = "rejected_at")
     private Instant rejectedAt;
@@ -120,6 +149,19 @@ public class Order {
                                 int subtotalAmount, int discountAmount, String requestMemo,
                                 Instant withdrawalLimitAgreedAt, BigDecimal commissionRateSnapshot,
                                 String idempotencyKey, String requestHash, Instant expiresAt) {
+        return create(orderCode, memberId, storeId, schoolId, subtotalAmount, discountAmount,
+                requestMemo, null, withdrawalLimitAgreedAt, commissionRateSnapshot,
+                idempotencyKey, requestHash, expiresAt);
+    }
+
+    public static Order create(String orderCode, Long memberId, Long storeId, Long schoolId,
+                                int subtotalAmount, int discountAmount, String requestMemo, String fulfillmentType,
+                                Instant withdrawalLimitAgreedAt, BigDecimal commissionRateSnapshot,
+                                String idempotencyKey, String requestHash, Instant expiresAt) {
+        if (fulfillmentType != null && !FULFILLMENT_DINE_IN.equals(fulfillmentType)
+                && !FULFILLMENT_TAKEOUT.equals(fulfillmentType)) {
+            throw new IllegalArgumentException("Unsupported fulfillment type");
+        }
         Order order = new Order();
         order.orderCode = orderCode;
         order.memberId = memberId;
@@ -129,6 +171,7 @@ public class Order {
         order.discountAmount = discountAmount;
         order.totalAmount = subtotalAmount - discountAmount;
         order.requestMemo = requestMemo;
+        order.fulfillmentType = fulfillmentType;
         order.withdrawalLimitAgreedAt = withdrawalLimitAgreedAt;
         order.commissionRateSnapshot = commissionRateSnapshot;
         order.idempotencyKey = idempotencyKey;
@@ -171,6 +214,22 @@ public class Order {
 
     public String getRequestMemo() {
         return requestMemo;
+    }
+
+    public String getFulfillmentType() {
+        return fulfillmentType == null ? fulfillmentTypeFromLegacyMemo(requestMemo) : fulfillmentType;
+    }
+
+    /** 과거 Android가 전용으로 보낸 두 태그만 읽는다. 자유 문장·부분 문자열로는 추정하지 않는다. */
+    public static String fulfillmentTypeFromLegacyMemo(String memo) {
+        if (memo == null) {
+            return null;
+        }
+        return switch (memo.strip()) {
+            case "[매장 섭취]" -> FULFILLMENT_DINE_IN;
+            case "[테이크아웃]" -> FULFILLMENT_TAKEOUT;
+            default -> null;
+        };
     }
 
     public Instant getAcceptedAt() {
@@ -221,6 +280,23 @@ public class Order {
         return canceledAt;
     }
 
+    public Instant getAutoCanceledAt() {
+        return autoCanceledAt;
+    }
+
+    public Instant getUnclaimedAt() { return unclaimedAt; }
+
+    public Instant getCleanupAvailableAt() {
+        if (cleanupAvailableAt != null) {
+            return cleanupAvailableAt;
+        }
+        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(PickupHoldPolicy.DEFAULT_MINUTES));
+    }
+
+    public Instant getPartiallyRefundedAt() { return partiallyRefundedAt; }
+
+    public Instant getRefundedAt() { return refundedAt; }
+
     public Instant getRejectedAt() {
         return rejectedAt;
     }
@@ -238,31 +314,104 @@ public class Order {
     }
 
     /** 결제 확인 후 접수. 주문/결제/픽업번호/이력은 호출자의 한 트랜잭션에서 확정한다. */
-    public void place(Instant now, LocalDate businessDate, short pickupNo) {
+    public void place(Instant now, LocalDate businessDate, short pickupNo, Instant requestDeadlineAt) {
         requireStatus(STATUS_PENDING_PAYMENT);
+        if (requestDeadlineAt == null || !requestDeadlineAt.isAfter(now)) {
+            throw new IllegalArgumentException("수락 대기 기한은 접수 시각보다 뒤여야 한다.");
+        }
         this.status = STATUS_REQUESTED;
         this.placedAt = now;
+        this.requestDeadlineAt = requestDeadlineAt;
         this.businessDate = businessDate;
         this.pickupNo = pickupNo;
     }
 
     /** MS-22 수락: REQUESTED → ACCEPTED. */
     public void accept(Instant now) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
         status = STATUS_ACCEPTED;
         acceptedAt = now;
     }
 
     /** MS-19 고객 취소: 매장이 수락하기 전 REQUESTED에서만 취소한다. */
     public void cancel(Instant now) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
         status = STATUS_CANCELED;
         canceledAt = now;
     }
 
+    public boolean isRequestTimeoutDue(Instant now) {
+        return STATUS_REQUESTED.equals(status) && requestDeadlineAt != null
+                && !requestDeadlineAt.isAfter(now);
+    }
+
+    public Instant getRequestDeadlineAt() {
+        return requestDeadlineAt;
+    }
+
+    public boolean isCustomerCancelable(Instant now) {
+        return STATUS_REQUESTED.equals(status) && requestDeadlineAt != null && now.isBefore(requestDeadlineAt);
+    }
+
+    private void requireOpenRequest(Instant now) {
+        requireStatus(STATUS_REQUESTED);
+        if (!isCustomerCancelable(now)) {
+            throw new InvalidOrderTransitionException(status, requestDeadlineAt);
+        }
+    }
+
+    /** 접수 때 저장한 기한까지 수락되지 않은 주문을 고객 취소와 구분한다. */
+    public void autoCancelRequested(Instant now) {
+        requireStatus(STATUS_REQUESTED);
+        if (!isRequestTimeoutDue(now)) {
+            throw new IllegalArgumentException("수락 대기 기한에 도달하지 않았다.");
+        }
+        status = STATUS_AUTO_CANCELED;
+        autoCanceledAt = now;
+    }
+
+    public boolean isUnclaimedDue(Instant now) {
+        Instant availableAt = getCleanupAvailableAt();
+        return STATUS_READY.equals(status) && availableAt != null && !availableAt.isAfter(now);
+    }
+
+    /** 미수령 정리는 환불을 발생시키지 않는다. */
+    public void markUnclaimed(Instant now) {
+        requireStatus(STATUS_READY);
+        if (!isUnclaimedDue(now)) {
+            throw new IllegalArgumentException("픽업 준비 후 20분이 지나지 않았다.");
+        }
+        status = STATUS_UNCLAIMED;
+        unclaimedAt = now;
+    }
+
+    public void recordStaffRefund(Instant now, boolean fullRefund) {
+        if (!STATUS_COMPLETED.equals(status) && !STATUS_UNCLAIMED.equals(status)
+                && !STATUS_PARTIALLY_REFUNDED.equals(status)) {
+            throw new InvalidOrderTransitionException(status);
+        }
+        if (fullRefund) {
+            status = STATUS_REFUNDED;
+            refundedAt = now;
+        } else {
+            status = STATUS_PARTIALLY_REFUNDED;
+            partiallyRefundedAt = now;
+        }
+    }
+
     /** MS-23 매장 거절: 접수 대기 주문을 사유와 함께 거절한다. */
     public void reject(Instant now, OrderRejectReason reason, String detail) {
-        requireStatus(STATUS_REQUESTED);
+        requireOpenRequest(now);
+        recordRejection(now, reason, detail);
+    }
+
+    /** PG 결제가 확인됐지만 품절·마감 등으로 접수할 수 없을 때 시스템이 환불과 함께 거절한다. */
+    public void rejectBeforePlacement(Instant now, OrderRejectReason reason, String detail) {
+        requireStatus(STATUS_PENDING_PAYMENT);
+        recordRejection(now, reason, detail);
+    }
+
+    private void recordRejection(Instant now, OrderRejectReason reason, String detail) {
         status = STATUS_REJECTED;
         rejectedAt = now;
         rejectReasonCode = reason.name();
@@ -277,10 +426,11 @@ public class Order {
     }
 
     /** MS-25 픽업 대기: MAKING → READY. */
-    public void markReady(Instant now) {
+    public void markReady(Instant now, Instant cleanupAvailableAt) {
         requireStatus(STATUS_MAKING);
         status = STATUS_READY;
         readyAt = now;
+        this.cleanupAvailableAt = cleanupAvailableAt;
     }
 
     /** MS-26 픽업 완료: READY → COMPLETED. */

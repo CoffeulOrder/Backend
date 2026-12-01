@@ -15,12 +15,12 @@ import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.payment.api.PaymentErrorCode;
 import com.coffeul.store.api.StoreAccessPolicy;
 import com.coffeul.store.api.StoreErrorCode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -31,15 +31,17 @@ public class OrderRejectionService {
     private final StoreAccessPolicy access;
     private final StaffCredentialPort staffAccounts;
     private final PaymentCancellationApi payments;
+    private final Clock clock;
 
     public OrderRejectionService(OrderRepository orders, OrderStatusHistoryRepository history,
                                  StoreAccessPolicy access, StaffCredentialPort staffAccounts,
-                                 PaymentCancellationApi payments) {
+                                 PaymentCancellationApi payments, ObjectProvider<Clock> clocks) {
         this.orders = orders;
         this.history = history;
         this.access = access;
         this.staffAccounts = staffAccounts;
         this.payments = payments;
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
     public record Result(Order order, PaymentCancellationApi.Cancellation refund) {
@@ -69,16 +71,16 @@ public class OrderRejectionService {
         access.check(staff, order.getStoreId());
         if (Order.STATUS_REJECTED.equals(order.getStatus())) {
             if (!reasonCode.equals(order.getRejectReasonCode()) || !Objects.equals(detail, order.getRejectReasonDetail())) {
-                throw invalidTransition(order);
+                throw OrderErrorCode.transitionConflict(order.getStatus());
             }
             var refund = payments.findByOrderId(orderId)
                     .orElseThrow(() -> new BusinessException(PaymentErrorCode.ATTEMPT_NOT_FOUND));
             return new Result(order, refund);
         }
         try {
-            order.reject(Instant.now(), reason, detail);
+            order.reject(clock.instant(), reason, detail);
         } catch (InvalidOrderTransitionException ex) {
-            throw invalidTransition(order);
+            throw OrderErrorCode.transitionConflict(ex);
         }
         var refund = payments.requestStaffRejection(orderId, order.getTotalAmount(), "매장 거절: " + reasonCode);
         orders.save(order);
@@ -104,10 +106,5 @@ public class OrderRejectionService {
     private BusinessException invalid(String field, String reason) {
         return new BusinessException(CommonErrorCode.VALIDATION_FAILED, reason,
                 List.of(new ApiResponse.FieldError(field, reason)));
-    }
-
-    private BusinessException invalidTransition(Order order) {
-        return BusinessException.withData(OrderErrorCode.INVALID_TRANSITION,
-                OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", order.getStatus()));
     }
 }

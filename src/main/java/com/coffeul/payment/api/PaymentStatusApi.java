@@ -9,5 +9,11 @@ public interface PaymentStatusApi {
 
     record Snapshot(int attemptNo, String pgProvider, String pgOrderId, String status, int amount,
                     String method, Instant approvedAt, Instant canceledAt, Refund refund) { }
-    record Refund(String status, int amount, Instant succeededAt) { }
+    record Refund(String status, int amount, Instant succeededAt, int refundedAmount, int pendingAmount,
+                  int remainingAmount, boolean hasFailedRefund, String reason, String customerMemo) {
+        public Refund(String status, int amount, Instant succeededAt) {
+            this(status, amount, succeededAt, "SUCCEEDED".equals(status) ? amount : 0,
+                    "REQUESTED".equals(status) ? amount : 0, 0, "FAILED".equals(status), null, null);
+        }
+    }
 }

@@ -1,17 +1,21 @@
 package com.coffeul.member.presentation;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.TokenIssuer;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.response.ApiResponse;
 import com.coffeul.member.application.MemberQueryService;
 import com.coffeul.member.application.MemberRegisterService;
 import com.coffeul.member.application.MemberWithdrawService;
+import com.coffeul.member.application.NicknameService;
 import com.coffeul.member.application.PasswordChangeService;
 import com.coffeul.member.application.PasswordResetService;
 import com.coffeul.member.application.SchoolLookupPort;
 import com.coffeul.member.domain.TermsType;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +42,7 @@ public class MemberController {
     private final MemberQueryService memberQueryService;
     private final PasswordChangeService passwordChangeService;
     private final MemberWithdrawService memberWithdrawService;
+    private final NicknameService nicknames;
     private final ZoneId businessZone;
 
     public MemberController(MemberRegisterService memberRegisterService,
@@ -45,12 +50,14 @@ public class MemberController {
                              MemberQueryService memberQueryService,
                              PasswordChangeService passwordChangeService,
                              MemberWithdrawService memberWithdrawService,
+                             NicknameService nicknames,
                              @Value("${coffeul.business-zone:Asia/Seoul}") String businessZone) {
         this.memberRegisterService = memberRegisterService;
         this.passwordResetService = passwordResetService;
         this.memberQueryService = memberQueryService;
         this.passwordChangeService = passwordChangeService;
         this.memberWithdrawService = memberWithdrawService;
+        this.nicknames = nicknames;
         this.businessZone = ZoneId.of(businessZone);
     }
 
@@ -61,13 +68,22 @@ public class MemberController {
 
         SchoolLookupPort.SchoolInfo school = result.school();
         MemberRegisterResponse body = new MemberRegisterResponse(
-                result.memberId(), result.name(), result.email(),
+                result.memberId(), result.nickname(), result.nickname(), result.email(),
                 new MemberRegisterResponse.SchoolSummary(school.schoolId(), school.name(), school.campus()),
                 result.tokens().accessToken(), result.tokens().refreshToken(), result.tokens().expiresIn());
 
         ApiResponse<MemberRegisterResponse> response =
                 new ApiResponse<>(java.time.OffsetDateTime.now(), 201, "SUCCESS", "가입을 환영해요.", body, null);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    public record NicknameRequest(@NotBlank @Size(max = 9) String nickname) {
+    }
+
+    @PostMapping("/nickname/validate")
+    public ApiResponse<Void> validateNickname(@Valid @RequestBody NicknameRequest request) {
+        nicknames.validateAvailable(request.nickname());
+        return ApiResponse.success("사용할 수 있는 닉네임이에요.");
     }
 
     @PostMapping("/password-reset")
@@ -83,7 +99,7 @@ public class MemberController {
 
         SchoolLookupPort.SchoolInfo school = result.school();
         MyInfoResponse body = new MyInfoResponse(
-                result.memberId(), result.name(), result.email(),
+                result.memberId(), result.name(), result.nickname(), result.email(),
                 new MyInfoResponse.SchoolSummary(school.schoolId(), school.name(), school.campus()),
                 atBusinessZone(result.createdAt()));
         return ResponseEntity.ok(ApiResponse.success("내 정보를 불러왔어요.", body));
@@ -91,10 +107,10 @@ public class MemberController {
 
     /** SM-5 (REQ-U-005). */
     @PatchMapping("/me/password")
-    public ResponseEntity<ApiResponse<Void>> changePassword(AuthUser authUser,
-                                                             @Valid @RequestBody PasswordChangeRequest request) {
-        passwordChangeService.change(customerId(authUser), request.currentPassword(), request.newPassword());
-        return ResponseEntity.ok(ApiResponse.success("비밀번호를 바꿨어요. 다시 로그인해주세요."));
+    public ResponseEntity<ApiResponse<TokenIssuer.TokenPair>> changePassword(AuthUser authUser,
+                                                                             @Valid @RequestBody PasswordChangeRequest request) {
+        var tokens = passwordChangeService.change(customerId(authUser), request.currentPassword(), request.newPassword());
+        return ResponseEntity.ok(ApiResponse.success("비밀번호를 바꿨어요.", tokens));
     }
 
     /** SM-7 (REQ-U-007). */
@@ -127,7 +143,7 @@ public class MemberController {
                         termsTypeOf(agreement.type()), agreement.version(), agreement.agreed()))
                 .toList();
         return new MemberRegisterService.Command(
-                request.verificationToken(), request.name(), request.password(), agreements);
+                request.verificationToken(), request.nickname(), request.password(), agreements);
     }
 
     // 약관 종류를 enum 파라미터로 받으면 Jackson이 먼저 터져서 공통 검증 응답(C001) 대신 500이 나간다.

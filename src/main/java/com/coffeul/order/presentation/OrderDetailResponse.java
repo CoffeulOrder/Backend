@@ -1,5 +1,8 @@
 package com.coffeul.order.presentation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.coffeul.payment.api.PaymentCancellationApi;
+
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -7,8 +10,11 @@ import java.util.List;
 public record OrderDetailResponse(Long orderId, String orderCode, String status, Store store, Short pickupNo,
                                    Long aheadCount, boolean cancelable, List<Line> items,
                                    int subtotalAmount, int discountAmount, int totalAmount,
-                                   String requestMemo, String rejectReason, Timeline timeline, String refundStatus,
-                                   String rejectReasonDetail) {
+                                   String rejectReason, Timeline timeline, String refundStatus,
+                                   String rejectReasonDetail,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) String fulfillmentType,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) PaymentCancellationApi.RefundSummary refund,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime pickupDeadline) {
 
     public record Store(Long storeId, String name) {
     }
@@ -18,6 +24,10 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
 
     public record Timeline(OffsetDateTime placedAt, OffsetDateTime acceptedAt, OffsetDateTime makingAt,
                             OffsetDateTime readyAt, OffsetDateTime completedAt, OffsetDateTime canceledAt,
-                            OffsetDateTime rejectedAt) {
+                            OffsetDateTime rejectedAt,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime autoCanceledAt,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime unclaimedAt,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime partiallyRefundedAt,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime refundedAt) {
     }
 }

@@ -1,5 +1,6 @@
 package com.coffeul.member.presentation;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -11,9 +12,10 @@ public record MemberRegisterRequest(
         @NotBlank(message = "이메일 인증을 다시 진행해주세요.")
         String verificationToken,
 
-        @NotBlank(message = "이름을 입력해주세요.")
-        @Size(max = 10, message = "이름은 10자 이하로 입력해주세요.")
-        String name,
+        @JsonAlias("name")
+        @NotBlank(message = "닉네임을 입력해주세요.")
+        @Size(max = 9, message = "닉네임은 9자 이하로 입력해주세요.")
+        String nickname,
 
         @NotBlank(message = "비밀번호를 입력해주세요.")
         String password,

@@ -1,6 +1,7 @@
 package com.coffeul.order.application;
 
 import com.coffeul.order.presentation.OrderCreateRequest;
+import com.coffeul.order.domain.Order;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -17,14 +18,43 @@ final class RequestHash {
     }
 
     static String of(OrderCreateRequest request) {
+        // 빈 요청사항 자리와 구분자는 유지해 기존의 메모 없는 주문 해시와 호환한다.
+        return of(request, null, request.fulfillmentType());
+    }
+
+    static boolean matches(OrderCreateRequest request, Order order) {
+        if (order.getRequestHash().equals(of(request))) {
+            return true;
+        }
+        String storedMemo = order.getRequestMemo();
+        if (storedMemo == null) {
+            return false;
+        }
+        String legacyType = Order.fulfillmentTypeFromLegacyMemo(storedMemo);
+        if (legacyType != null) {
+            if (!legacyType.equals(order.getFulfillmentType())
+                    || (request.fulfillmentType() != null && !legacyType.equals(request.fulfillmentType()))) {
+                return false;
+            }
+            // 구 주문 해시에는 전용 필드가 없었다. 저장된 원문 태그로만 검증하고 DB 값은 바꾸지 않는다.
+            return order.getRequestHash().equals(of(request, storedMemo, null));
+        }
+        // 자유 메모는 저장된 옛 값으로만 검증한다. 새 수령방법 추가·변경까지 허용하지 않는다.
+        return order.getRequestHash().equals(of(request, storedMemo, request.fulfillmentType()));
+    }
+
+    private static String of(OrderCreateRequest request, String legacyMemo, String fulfillmentType) {
         String canonical = request.storeId() + "|"
                 + request.items().stream()
                         .map(i -> i.menuId() + ":" + i.quantity() + ":"
                                 + (i.optionItemIds() == null ? "" : i.optionItemIds().stream()
                                         .sorted().map(String::valueOf).collect(Collectors.joining(","))))
                         .collect(Collectors.joining(";"))
-                + "|" + (request.requestMemo() == null ? "" : request.requestMemo())
+                + "|" + (legacyMemo == null ? "" : legacyMemo)
                 + "|" + request.withdrawalLimitAgreed();
+        if (fulfillmentType != null) {
+            canonical += "|" + fulfillmentType;
+        }
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(canonical.getBytes(StandardCharsets.UTF_8));

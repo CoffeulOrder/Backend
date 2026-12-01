@@ -9,7 +9,8 @@ import java.util.Optional;
 public enum VerificationPurpose {
 
     SIGNUP,
-    PASSWORD_RESET;
+    PASSWORD_RESET,
+    STUDENT_REVERIFY;
 
     public static Optional<VerificationPurpose> parse(String raw) {
         if (raw == null) {

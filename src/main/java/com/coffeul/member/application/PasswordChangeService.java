@@ -1,6 +1,9 @@
 package com.coffeul.member.application;
 
+import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.api.RefreshTokenRevoker;
+import com.coffeul.auth.api.StudentTerm;
+import com.coffeul.auth.api.TokenIssuer;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.member.domain.Member;
@@ -10,6 +13,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+
 /** SM-5(비밀번호 변경) — REQ-U-005. */
 @Service
 public class PasswordChangeService {
@@ -17,19 +22,21 @@ public class PasswordChangeService {
     private final MemberRepository memberRepository;
     private final RefreshTokenRevoker refreshTokenRevoker;
     private final PasswordEncoder passwordEncoder;
+    private final TokenIssuer tokenIssuer;
 
     public PasswordChangeService(MemberRepository memberRepository,
                                   RefreshTokenRevoker refreshTokenRevoker,
-                                  PasswordEncoder passwordEncoder) {
+                                  PasswordEncoder passwordEncoder, TokenIssuer tokenIssuer) {
         this.memberRepository = memberRepository;
         this.refreshTokenRevoker = refreshTokenRevoker;
         this.passwordEncoder = passwordEncoder;
+        this.tokenIssuer = tokenIssuer;
     }
 
     /** 비밀번호 변경과 refresh 폐기는 한 트랜잭션 — 바꿨는데 기존 세션이 살아 있는 중간 상태를 만들지 않는다. */
     @Transactional
-    public void change(Long memberId, String currentPassword, String newPassword) {
-        Member member = memberRepository.findById(memberId)
+    public TokenIssuer.TokenPair change(Long memberId, String currentPassword, String newPassword) {
+        Member member = memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.UNAUTHORIZED));
 
         // 탈퇴 회원은 password_hash가 NULL이라 아래 matches에서 어차피 걸리지만, 그 경우 U004("현재 비밀번호가
@@ -44,10 +51,16 @@ public class PasswordChangeService {
             throw new BusinessException(MemberErrorCode.PASSWORD_POLICY_VIOLATION);
         }
 
-        member.changePassword(passwordEncoder.encode(newPassword));
+        String newPasswordHash = passwordEncoder.encode(newPassword);
+        Instant now = Instant.now();
+        if (!StudentTerm.at(now).contains(member.getStudentVerifiedAt())) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+        member.changePassword(newPasswordHash);
 
-        // 비밀번호를 바꾸는 이유가 "남이 내 계정을 쓰고 있다"인 경우가 많다. 기존 세션을 남기면 침입자가
-        // 그대로 로그인 상태로 남으므로 전부 폐기한다 — 그래서 성공 메시지도 "다시 로그인해주세요"다.
+        // 기존 refresh 계열을 모두 폐기하고 현재 요청에만 새 계열을 발급한다.
         refreshTokenRevoker.revokeAllForMember(member.getId());
+        return tokenIssuer.issue(new AuthUser(member.getId(), AuthUser.SubjectType.MEMBER,
+                AuthUser.Role.CUSTOMER, member.getSchoolId(), null), now);
     }
 }

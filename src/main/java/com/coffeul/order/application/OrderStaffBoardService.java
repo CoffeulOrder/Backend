@@ -1,109 +1,147 @@
 package com.coffeul.order.application;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.member.api.MemberNameApi;
 import com.coffeul.order.domain.Order;
-import com.coffeul.order.domain.OrderLine;
-import com.coffeul.order.domain.OrderLineOption;
-import com.coffeul.order.infrastructure.OrderLineOptionRepository;
-import com.coffeul.order.infrastructure.OrderLineRepository;
 import com.coffeul.order.infrastructure.OrderRepository;
-import com.coffeul.store.api.StoreAccessPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
-/**
- * MS-20(진행 중 주문 목록 · 폴링) · MS-21(날짜별 주문 내역) — 관리자앱 주문 보드.
- */
+/** MS-20(진행 중 주문 목록) · MS-21(날짜별 주문 내역). */
 @Service
 public class OrderStaffBoardService {
 
-    /** 접수 ~ 픽업 대기 (MS-20 범위, rules.py와 동일하게 REQ-ST-004의 "처리 중" 정의를 그대로 씀). */
     private static final List<String> IN_PROGRESS_STATUSES = List.of(
             Order.STATUS_REQUESTED, Order.STATUS_ACCEPTED, Order.STATUS_MAKING, Order.STATUS_READY);
 
     private final OrderRepository orderRepository;
-    private final OrderLineRepository orderLineRepository;
-    private final OrderLineOptionRepository orderLineOptionRepository;
-    private final StoreAccessPolicy storeAccessPolicy;
+    private final OrderStaffItemsReader itemsReader;
+    private final MemberNameApi memberNames;
+    private final OrderStaffReadAccess access;
 
-    public OrderStaffBoardService(OrderRepository orderRepository,
-                                   OrderLineRepository orderLineRepository,
-                                   OrderLineOptionRepository orderLineOptionRepository,
-                                   StoreAccessPolicy storeAccessPolicy) {
+    public OrderStaffBoardService(OrderRepository orderRepository, OrderStaffItemsReader itemsReader,
+                                 MemberNameApi memberNames, OrderStaffReadAccess access) {
         this.orderRepository = orderRepository;
-        this.orderLineRepository = orderLineRepository;
-        this.orderLineOptionRepository = orderLineOptionRepository;
-        this.storeAccessPolicy = storeAccessPolicy;
+        this.itemsReader = itemsReader;
+        this.memberNames = memberNames;
+        this.access = access;
     }
 
     public record BoardLine(String menuName, List<String> options, int quantity) {
     }
 
-    public record BoardOrder(Long orderId, String orderCode, Short pickupNo, String status,
-                              java.time.Instant placedAt, List<BoardLine> items, String requestMemo) {
+    public record BoardOrder(Long orderId, String orderCode, Short pickupNo, String status, Instant placedAt,
+                             List<BoardLine> items, String customerName, Instant acceptedAt, Instant readyAt,
+                             int totalAmount, String fulfillmentType, Instant requestDeadlineAt, Instant cleanupAvailableAt) {
     }
 
-    /** MS-20. */
     @Transactional(readOnly = true)
     public List<BoardOrder> listActive(AuthUser staff, Long storeId) {
-        storeAccessPolicy.check(staff, storeId);
-        return orderRepository.findByStoreIdAndStatusInOrderByPlacedAtAsc(storeId, IN_PROGRESS_STATUSES).stream()
-                .map(order -> new BoardOrder(order.getId(), order.getOrderCode(), order.getPickupNo(), order.getStatus(),
-                        order.getPlacedAt(), itemLinesOf(order.getId()), order.getRequestMemo()))
+        access.requireActiveStaff(staff);
+        access.checkStore(staff, storeId);
+        List<Order> orders = orderRepository.findByStoreIdAndStatusInOrderByPlacedAtAsc(storeId, IN_PROGRESS_STATUSES);
+        Map<Long, List<OrderStaffItemsReader.Line>> items = readItems(orders);
+        Map<Long, String> names = readNames(orders);
+        return orders.stream().map(order -> new BoardOrder(order.getId(), order.getOrderCode(), order.getPickupNo(),
+                order.getStatus(), order.getPlacedAt(), items.getOrDefault(order.getId(), List.of()).stream()
+                        .map(line -> new BoardLine(line.menuName(), line.options(), line.quantity())).toList(),
+                customerName(order, names), order.getAcceptedAt(), order.getReadyAt(), order.getTotalAmount(),
+                order.getFulfillmentType(), Order.STATUS_REQUESTED.equals(order.getStatus()) ? order.getRequestDeadlineAt() : null,
+                Order.STATUS_READY.equals(order.getStatus()) ? order.getCleanupAvailableAt() : null))
                 .toList();
     }
 
-    public record HistorySummary(long completed, long canceled, long rejected, long inProgress) {
+    public record HistorySummary(long completed, long canceled, long rejected, long inProgress, long autoCanceled,
+                                 long unclaimed, long partiallyRefunded, long refunded) {
+    }
+
+    public record HistoryLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
     }
 
     public record HistoryOrder(Long orderId, Short pickupNo, String status, int totalAmount, String itemSummary,
-                                java.time.Instant placedAt, java.time.Instant completedAt) {
+                               Instant placedAt, Instant completedAt, String customerName, List<HistoryLine> items,
+                               Instant acceptedAt, Instant makingAt, Instant readyAt, Instant canceledAt,
+                               Instant rejectedAt, Instant processedAt, String rejectReason, String rejectReasonDetail,
+                               String fulfillmentType, Instant autoCanceledAt, Instant unclaimedAt,
+                               Instant partiallyRefundedAt, Instant refundedAt) {
     }
 
     public record HistoryResult(HistorySummary summary, List<HistoryOrder> orders) {
     }
 
-    /** MS-21. */
     @Transactional(readOnly = true)
     public HistoryResult listByDate(AuthUser staff, Long storeId, LocalDate businessDate) {
-        storeAccessPolicy.check(staff, storeId);
+        access.requireActiveStaff(staff);
+        access.checkStore(staff, storeId);
         List<Order> orders = orderRepository.findByStoreIdAndBusinessDate(storeId, businessDate);
+        Map<Long, List<OrderStaffItemsReader.Line>> items = readItems(orders);
+        Map<Long, String> names = readNames(orders);
 
         long completed = orders.stream().filter(o -> Order.STATUS_COMPLETED.equals(o.getStatus())).count();
         long canceled = orders.stream().filter(o -> Order.STATUS_CANCELED.equals(o.getStatus())).count();
         long rejected = orders.stream().filter(o -> Order.STATUS_REJECTED.equals(o.getStatus())).count();
         long inProgress = orders.stream().filter(o -> IN_PROGRESS_STATUSES.contains(o.getStatus())).count();
+        long autoCanceled = orders.stream().filter(o -> Order.STATUS_AUTO_CANCELED.equals(o.getStatus())).count();
+        long unclaimed = orders.stream().filter(o -> Order.STATUS_UNCLAIMED.equals(o.getStatus())).count();
+        long partiallyRefunded = orders.stream().filter(o -> Order.STATUS_PARTIALLY_REFUNDED.equals(o.getStatus())).count();
+        long refunded = orders.stream().filter(o -> Order.STATUS_REFUNDED.equals(o.getStatus())).count();
 
-        List<HistoryOrder> historyOrders = orders.stream()
-                .map(order -> new HistoryOrder(order.getId(), order.getPickupNo(), order.getStatus(),
-                        order.getTotalAmount(), itemSummaryOf(order.getId()), order.getPlacedAt(), order.getCompletedAt()))
-                .toList();
-        return new HistoryResult(new HistorySummary(completed, canceled, rejected, inProgress), historyOrders);
+        List<HistoryOrder> history = orders.stream().map(order -> {
+            List<OrderStaffItemsReader.Line> lines = items.getOrDefault(order.getId(), List.of());
+            return new HistoryOrder(order.getId(), order.getPickupNo(), order.getStatus(), order.getTotalAmount(),
+                    itemSummary(lines), order.getPlacedAt(), order.getCompletedAt(), customerName(order, names),
+                    lines.stream().map(line -> new HistoryLine(line.menuName(), line.options(), line.unitPrice(),
+                            line.quantity(), line.lineAmount())).toList(),
+                    order.getAcceptedAt(), order.getMakingAt(), order.getReadyAt(), order.getCanceledAt(),
+                    order.getRejectedAt(), processedAt(order), order.getRejectReasonCode(), order.getRejectReasonDetail(),
+                    order.getFulfillmentType(), order.getAutoCanceledAt(), order.getUnclaimedAt(),
+                    order.getPartiallyRefundedAt(), order.getRefundedAt());
+        }).toList();
+        return new HistoryResult(new HistorySummary(completed, canceled, rejected, inProgress, autoCanceled,
+                unclaimed, partiallyRefunded, refunded), history);
     }
 
-    private List<BoardLine> itemLinesOf(Long orderId) {
-        return orderLineRepository.findByOrderId(orderId).stream()
-                .map(line -> new BoardLine(line.getMenuNameSnapshot(), optionNamesOf(line.getId()), line.getQuantity()))
-                .toList();
+    private Map<Long, List<OrderStaffItemsReader.Line>> readItems(List<Order> orders) {
+        return itemsReader.read(orders.stream().map(Order::getId).toList());
     }
 
-    private List<String> optionNamesOf(Long orderLineId) {
-        return orderLineOptionRepository.findByOrderLineId(orderLineId).stream()
-                .map(OrderLineOption::getOptionItemNameSnapshot)
-                .toList();
+    private Map<Long, String> readNames(List<Order> orders) {
+        return orders.isEmpty() ? Map.of()
+                : memberNames.findNamesByIds(orders.stream().map(Order::getMemberId).distinct().toList());
     }
 
-    /** "아메리카노 외 1건" 형태 — OrderCreateService의 orderName 조립과 같은 규칙. */
-    private String itemSummaryOf(Long orderId) {
-        List<OrderLine> lines = orderLineRepository.findByOrderId(orderId);
+    private String customerName(Order order, Map<Long, String> names) {
+        String name = names.get(order.getMemberId());
+        if (name == null) {
+            throw new IllegalStateException("주문의 고객 이름을 찾을 수 없다.");
+        }
+        return name;
+    }
+
+    private String itemSummary(List<OrderStaffItemsReader.Line> lines) {
         if (lines.isEmpty()) {
             return "";
         }
-        return lines.size() == 1
-                ? lines.get(0).getMenuNameSnapshot()
-                : lines.get(0).getMenuNameSnapshot() + " 외 " + (lines.size() - 1) + "건";
+        return lines.size() == 1 ? lines.get(0).menuName()
+                : lines.get(0).menuName() + " 외 " + (lines.size() - 1) + "건";
+    }
+
+    private Instant processedAt(Order order) {
+        return switch (order.getStatus()) {
+            case Order.STATUS_COMPLETED -> order.getCompletedAt();
+            case Order.STATUS_CANCELED -> order.getCanceledAt();
+            case Order.STATUS_AUTO_CANCELED -> order.getAutoCanceledAt();
+            case Order.STATUS_UNCLAIMED -> order.getUnclaimedAt();
+            case Order.STATUS_PARTIALLY_REFUNDED -> order.getPartiallyRefundedAt();
+            case Order.STATUS_REFUNDED -> order.getRefundedAt();
+            case Order.STATUS_REJECTED -> order.getRejectedAt();
+            case Order.STATUS_EXPIRED -> order.getExpiredAt();
+            default -> null;
+        };
     }
 }

@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 public record MyInfoResponse(
         Long memberId,
         String name,
+        String nickname,
         String email,
         SchoolSummary school,
         OffsetDateTime createdAt

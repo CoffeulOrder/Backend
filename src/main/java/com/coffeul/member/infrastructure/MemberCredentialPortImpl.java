@@ -2,6 +2,7 @@ package com.coffeul.member.infrastructure;
 
 import com.coffeul.auth.api.MemberCredentialPort;
 import com.coffeul.member.domain.Member;
+import com.coffeul.verification.api.EmailVerificationApi;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,9 +14,11 @@ import java.util.Optional;
 public class MemberCredentialPortImpl implements MemberCredentialPort {
 
     private final MemberRepository memberRepository;
+    private final EmailVerificationApi verification;
 
-    public MemberCredentialPortImpl(MemberRepository memberRepository) {
+    public MemberCredentialPortImpl(MemberRepository memberRepository, EmailVerificationApi verification) {
         this.memberRepository = memberRepository;
+        this.verification = verification;
     }
 
     @Override
@@ -32,6 +35,18 @@ public class MemberCredentialPortImpl implements MemberCredentialPort {
 
     @Override
     @Transactional
+    public Optional<MemberCredential> findByEmailForUpdate(String email) {
+        return memberRepository.findByEmailForUpdate(email).map(this::toCredential);
+    }
+
+    @Override
+    @Transactional
+    public Optional<MemberCredential> findByIdForUpdate(Long memberId) {
+        return memberRepository.findByIdForUpdate(memberId).map(this::toCredential);
+    }
+
+    @Override
+    @Transactional
     public void recordLoginSuccess(Long memberId, Instant now) {
         memberRepository.findById(memberId).ifPresent(member -> member.recordLoginSuccess(now));
     }
@@ -42,8 +57,20 @@ public class MemberCredentialPortImpl implements MemberCredentialPort {
         memberRepository.findById(memberId).ifPresent(member -> member.recordLoginFailure(lockedUntil));
     }
 
+    @Override
+    @Transactional
+    public boolean tryReverifyStudent(Long memberId, String token, Instant termStartedAt, Instant now) {
+        Member member = memberRepository.findByIdForUpdate(memberId).orElseThrow();
+        if (!verification.tryConsumeStudentReverification(token, member.getEmail(), member.getSchoolId(), termStartedAt, now)) {
+            return false;
+        }
+        member.recordStudentVerification(now);
+        return true;
+    }
+
     private MemberCredential toCredential(Member member) {
-        return new MemberCredential(member.getId(), member.getSchoolId(), member.getName(),
-                member.getPasswordHash(), member.isActive(), member.getFailedLoginCount(), member.getLockedUntil());
+        return new MemberCredential(member.getId(), member.getSchoolId(), member.getDisplayName(), member.getNickname(),
+                member.getPasswordHash(), member.isActive(), member.getFailedLoginCount(), member.getLockedUntil(),
+                member.getStudentVerifiedAt());
     }
 }

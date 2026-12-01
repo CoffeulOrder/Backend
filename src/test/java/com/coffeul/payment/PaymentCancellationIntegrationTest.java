@@ -4,6 +4,7 @@ import com.coffeul.AbstractIntegrationTest;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.RefundOrderStatePort;
 import com.coffeul.payment.application.PaymentCancellationGateway;
 import com.coffeul.payment.application.PaymentCancellationProcessor;
 import com.coffeul.payment.infrastructure.PaymentCancellationRepository;
@@ -31,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -47,6 +49,7 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PaymentCancellationApi api;
     @Autowired PaymentCancellationRepository repository;
+    @Autowired RefundOrderStatePort orderState;
     @Autowired PaymentCancellationProcessor processor;
     @Autowired PlatformTransactionManager transactionManager;
     private TransactionTemplate transaction;
@@ -178,11 +181,13 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"CUSTOMER,REJECTED", "STAFF,CANCELED", "CUSTOMER,REQUESTED", "STAFF,REQUESTED",
-            "SYSTEM,CANCELED", "SYSTEM,REJECTED"})
+            "SYSTEM,CANCELED", "SYSTEM,ACCEPTED"})
     void invalidActorStatePairIsSkippedByBothDueQueryAndClaim(String actor, String orderStatus) {
         long order = approved("FAKE");
         var cancellation = queue(order);
-        jdbc.update("UPDATE orders SET status = ?, reject_reason_code = 'SOLD_OUT' WHERE id = ?", orderStatus, order);
+        jdbc.update("UPDATE orders SET status = ?, reject_reason_code = 'SOLD_OUT', request_deadline_at = "
+                        + "CASE WHEN ? = 'REQUESTED' THEN TIMESTAMPADD(SECOND, 180, placed_at) ELSE request_deadline_at END "
+                        + "WHERE id = ?", orderStatus, orderStatus, order);
         jdbc.update("UPDATE payment_cancel SET requested_by_type = ? WHERE id = ?", actor, cancellation.cancellationId());
         Instant now = Instant.now();
         assertThat(repository.dueIds("FAKE", now, 100)).doesNotContain(cancellation.cancellationId());
@@ -279,7 +284,8 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     @Test
     void workerWaitsForCommittedCanceledOrderAndSkipsInactiveProvider() {
         long order = approved("FAKE");
-        jdbc.update("UPDATE orders SET status = 'REQUESTED' WHERE id = ?", order);
+        jdbc.update("UPDATE orders SET status = 'REQUESTED', request_deadline_at = TIMESTAMPADD(SECOND, 180, placed_at) "
+                + "WHERE id = ?", order);
         queue(order);
         processor.processBatch();
         assertThat(refundStatus(order)).isEqualTo("REQUESTED");
@@ -460,7 +466,17 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private PaymentCancellationProcessor portOneWorker(PortOnePaymentClient client) {
-        return new PaymentCancellationProcessor(repository,
+        // Keep the real due/claim logic and prevent other fixtures in the shared MySQL catalog reaching this mock PG.
+        var storeQueue = new PaymentCancellationRepository(jdbc, orderState) {
+            @Override
+            public List<Long> dueIds(String provider, Instant now, int limit) {
+                var storeIds = Set.copyOf(jdbc.queryForList("""
+                        SELECT c.id FROM payment_cancel c JOIN payment p ON p.id = c.payment_id WHERE p.store_id = ?
+                        """, Long.class, store));
+                return super.dueIds(provider, now, Integer.MAX_VALUE).stream().filter(storeIds::contains).limit(limit).toList();
+            }
+        };
+        return new PaymentCancellationProcessor(storeQueue,
                 gateway(new MockEnvironment().withProperty("coffeul.payment.gateway", "portone"), client),
                 transactionManager, false, 20, 60, 1);
     }
