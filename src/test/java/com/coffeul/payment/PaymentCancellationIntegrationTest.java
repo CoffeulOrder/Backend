@@ -336,8 +336,11 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     void leasePreventsConcurrentCallAndStaleClaimCannotRegressSuccess() throws Exception {
         long order = approved("INICIS_V2");
         var client = mock(PortOnePaymentClient.class);
-        queuePortOne(order, client);
-        var worker = portOneWorker(client);
+        var refund = queuePortOne(order, client);
+        // Both workers can have read the same candidate before either obtains its lease.
+        var sameCandidate = spy(repository);
+        doReturn(List.of(refund.cancellationId())).when(sameCandidate).dueIds(anyString(), any(Instant.class), anyInt());
+        var worker = portOneWorker(client, sameCandidate);
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         when(client.cancelFullPayment(any(), anyString(), eq("CUSTOMER"), eq("고객 요청"))).thenAnswer(call -> {
@@ -460,7 +463,11 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private PaymentCancellationProcessor portOneWorker(PortOnePaymentClient client) {
-        return new PaymentCancellationProcessor(repository,
+        return portOneWorker(client, repository);
+    }
+
+    private PaymentCancellationProcessor portOneWorker(PortOnePaymentClient client, PaymentCancellationRepository candidates) {
+        return new PaymentCancellationProcessor(candidates,
                 gateway(new MockEnvironment().withProperty("coffeul.payment.gateway", "portone"), client),
                 transactionManager, false, 20, 60, 1);
     }

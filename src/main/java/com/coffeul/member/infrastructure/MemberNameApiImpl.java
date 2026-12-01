@@ -23,9 +23,13 @@ public class MemberNameApiImpl implements MemberNameApi {
             return Map.of();
         }
         Map<Long, String> names = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM member WHERE id IN (:memberIds)", Map.of("memberIds", memberIds),
+        jdbc.query("SELECT id, COALESCE(nickname, name) AS display_name FROM member WHERE id IN (:memberIds)",
+                Map.of("memberIds", memberIds),
                 rs -> {
-                    names.put(rs.getLong("id"), rs.getString("name"));
+                    String displayName = rs.getString("display_name");
+                    if (displayName != null) {
+                        names.put(rs.getLong("id"), displayName);
+                    }
                 });
         return Map.copyOf(names);
     }

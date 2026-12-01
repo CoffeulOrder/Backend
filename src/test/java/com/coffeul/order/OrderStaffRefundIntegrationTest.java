@@ -838,8 +838,10 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"CUSTOMER", "SYSTEM"})
     void legacyCustomerAndAutomaticCancellationKeepTheirOriginalOrderStates(String actor) throws Exception {
-        PaidOrder order = paidOrder("REQUESTED", NOW.minusSeconds(600));
-        if ("CUSTOMER".equals(actor)) {
+        boolean customerCancellation = "CUSTOMER".equals(actor);
+        Instant placedAt = NOW.minusSeconds(customerCancellation ? 60 : 600);
+        PaidOrder order = paidOrder("REQUESTED", placedAt, null);
+        if (customerCancellation) {
             mvc.perform(post("/api/v1/orders/{orderId}/cancel", order.id()).header("Authorization", customer)
                             .contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isAccepted());
@@ -848,7 +850,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         }
         when(client.cancelFullPayment(any(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThat(processor.processBatch()).isEqualTo(1);
-        assertThat(orderStatus(order.id())).isEqualTo("CUSTOMER".equals(actor) ? "CANCELED" : "AUTO_CANCELED");
+        assertThat(orderStatus(order.id())).isEqualTo(customerCancellation ? "CANCELED" : "AUTO_CANCELED");
         assertThat(paymentStatus(order.id())).isEqualTo("CANCELED");
         verify(client, never()).cancelAmount(any(), anyString(), anyInt(), anyInt());
         request(order.id(), newKey(), 1000, REASON, null, staff)

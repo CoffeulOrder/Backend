@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "coffeul.order.request-timeout.enabled=false")
 class PickupHoldSettingsIntegrationTest extends AbstractIntegrationTest {
 
-    private static final Instant NOW = Instant.parse("2026-12-01T08:55:00Z");
+    private static final Instant NOW = Instant.parse("2026-12-01T08:57:00Z");
     private static final String SETTINGS = "/api/v1/staff/stores/{storeId}/pickup-hold-settings";
     private static final String BOARD = "/api/v1/staff/stores/{storeId}/orders/active";
 
@@ -113,6 +113,14 @@ class PickupHoldSettingsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.pickupDeadline").value("2026-12-01T18:00:00+09:00"));
         mvc.perform(post("/api/v1/staff/orders/{id}/cleanup", id).header("Authorization", staff))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.data.cleanupAvailableAt").value("2026-12-01T18:00:00+09:00"));
+    }
+
+    @Test
+    void 주문_보드는_회원의_실명보다_닉네임을_표시한다() throws Exception {
+        jdbc.update("UPDATE member SET name=?, nickname=? WHERE id=?", "테스트실명", "픽업별명", memberId);
+        fixtures.createOrder(memberId, storeId, schoolId, "REQUESTED");
+        mvc.perform(get(BOARD, storeId).header("Authorization", staff)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orders[0].customerName").value("픽업별명"));
     }
 
     private String auth(long id, long merchantId, AuthUser.Role role) {
