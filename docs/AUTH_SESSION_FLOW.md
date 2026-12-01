@@ -9,6 +9,9 @@
 3. 받은 `verificationToken`과 사용자가 입력한 `newPassword`를 `POST /api/v1/members/password-reset`에 전달한다.
 4. 성공하면 새 비밀번호로 로그인한다. 인증 토큰은 용도·만료·소비 상태를 검사한다.
 
+고객 계정은 비밀번호가 틀린 횟수가 5회에 도달하면 기본 15분 동안 잠기며 `423/AUTH_002`와 `lockedUntil`을 반환한다.
+이메일로 확인한 비밀번호 재설정이 완료되면 기존 `locked_until`을 `NULL`, `failed_login_count`를 `0`으로 초기화한다. 비밀번호 갱신·증빙 소비·기존 refresh 폐기와 같은 트랜잭션으로 저장되므로 실패한 요청에서는 기존 잠금이 유지된다. 재설정이 성공한 고객은 남은 잠금 시간을 기다리지 않고 새 비밀번호로 로그인할 수 있다.
+
 로그인된 사용자의 비밀번호 변경은 `PATCH /api/v1/members/me/password`다. Bearer 인증과 `currentPassword`·`newPassword`를 보낸다.
 두 경로의 비밀번호 규칙은 영문·숫자 포함, 최소 8자, UTF-8 기준 최대 72바이트다.
 비밀번호 변경에 성공하면 응답 `data`에 현재 기기용 `accessToken`, `refreshToken`, `expiresIn`을 반환한다. 비밀번호 찾기는 새 비밀번호로 다시 로그인한다.
@@ -42,6 +45,7 @@
 ## 검증 범위
 
 신규 `RefreshRevocationIntegrationTest` 13건은 즉시 로그아웃, 회전 선행 토큰, 비밀번호 변경/재설정, 다중 계열, STAFF/OWNER, 정상 회전 유예와 늦은 재사용, 회전이 진행 중인 로그아웃/변경/재설정의 순서를 검증한다.
+`PasswordResetIntegrationTest`는 5회 실패 시 기본 15분 잠금, 재설정 실패 시 잠금과 실패 횟수 유지, 재설정 성공 직후 DB 초기화와 새 비밀번호 로그인까지 검증한다.
 외부 메일 발송은 기록용 테스트 어댑터를 사용하며, 실제 계정·비밀번호나 운영 자격증명을 읽지 않는다.
 
 2026-11-24 인증 보완 독립 시험에서는 Java 21·Colima MySQL 8.4·UTC JVM 전체 401건을 통과했다. 12월 1일 통합 소스 `d830868`의 실제 MySQL 전체 시험은 883건 중 882건 통과, 선택 S3 시험 1건 제외다.
