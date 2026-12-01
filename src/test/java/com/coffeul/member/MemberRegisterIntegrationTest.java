@@ -1,6 +1,7 @@
 package com.coffeul.member;
 
 import com.coffeul.AbstractIntegrationTest;
+import com.coffeul.member.application.NicknameService;
 import com.coffeul.support.MailTestConfig;
 import com.coffeul.support.RecordingMailSender;
 import com.coffeul.support.TestFixtures;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.MvcResult;
@@ -23,8 +25,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -47,6 +53,8 @@ class MemberRegisterIntegrationTest extends AbstractIntegrationTest {
     private ObjectMapper objectMapper;
     @Autowired
     private RecordingMailSender mailSender;
+    @MockitoSpyBean
+    private NicknameService nicknames;
 
     private TestFixtures fixtures;
     private long schoolId;
@@ -198,6 +206,35 @@ class MemberRegisterIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void concurrentSignupUsesTheDatabaseNicknameConstraintAndLeavesLosingProofUsable() throws Exception {
+        String secondEmail = "second" + email.substring(email.indexOf('@'));
+        List<String> proofs = List.of(issueVerificationToken("SIGNUP"), issueVerificationToken(secondEmail, "SIGNUP"));
+        String nickname = "동시별명";
+        CyclicBarrier afterAvailability = new CyclicBarrier(2);
+        doAnswer(call -> {
+            String checked = (String) call.callRealMethod();
+            afterAvailability.await(10, TimeUnit.SECONDS);
+            return checked;
+        }).when(nicknames).validateAvailable(nickname);
+
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> registerReply(proofs.get(0), nickname));
+            var second = pool.submit(() -> registerReply(proofs.get(1), nickname));
+            var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertThat(results.stream().map(result -> result.getResponse().getStatus()).toList())
+                    .containsExactlyInAnyOrder(201, 409);
+            int losingIndex = results.get(0).getResponse().getStatus() == 409 ? 0 : 1;
+            assertThat(objectMapper.readTree(results.get(losingIndex).getResponse().getContentAsString()).path("code").asText())
+                    .isEqualTo("U006");
+            assertThat(registerReply(proofs.get(losingIndex), "재시도별명").getResponse().getStatus()).isEqualTo(201);
+        }
+    }
+
+    private MvcResult registerReply(String token, String nickname) throws Exception {
+        return mockMvc.perform(registerRequest(token, nickname, "coffee1234", bothTermsAgreed())).andReturn();
+    }
+
+    @Test
     void 비밀번호가_규칙에_맞지_않으면_U002() throws Exception {
         String token = issueVerificationToken("SIGNUP");
 
@@ -281,15 +318,19 @@ class MemberRegisterIntegrationTest extends AbstractIntegrationTest {
 
     /** SM-1 → SM-2를 실제로 거쳐 인증 토큰을 받는다. */
     private String issueVerificationToken(String purpose) throws Exception {
+        return issueVerificationToken(email, purpose);
+    }
+
+    private String issueVerificationToken(String address, String purpose) throws Exception {
         mockMvc.perform(post("/api/v1/verifications/email")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", email, "purpose", purpose))))
+                        .content(objectMapper.writeValueAsString(Map.of("email", address, "purpose", purpose))))
                 .andExpect(status().isOk());
 
         MvcResult confirm = mockMvc.perform(post("/api/v1/verifications/email/confirm")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                Map.of("email", email, "purpose", purpose, "code", mailSender.lastCode))))
+                                Map.of("email", address, "purpose", purpose, "code", mailSender.lastCode))))
                 .andExpect(status().isOk())
                 .andReturn();
 
