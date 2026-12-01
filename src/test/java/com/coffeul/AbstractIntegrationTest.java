@@ -34,6 +34,9 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
+        // 여러 Spring 테스트 컨텍스트가 한 MySQL을 공유하므로 풀마다 연결 수를 제한한다.
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 5);
+        registry.add("spring.datasource.hikari.minimum-idle", () -> 1);
         // 환불 작업은 각 테스트에서 직접 호출해 다른 Spring 컨텍스트의 대기 요청과 섞이지 않게 한다.
         registry.add("coffeul.payment.cancel.enabled", () -> "false");
         registry.add("coffeul.payment.recovery.enabled", () -> "false");
