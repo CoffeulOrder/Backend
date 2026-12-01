@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 
 /** SM-2(인증코드 확인) — REQ-EV-004 · 005. */
@@ -36,13 +37,13 @@ public class ConfirmVerificationCodeService {
      */
     @Transactional(noRollbackFor = BusinessException.class)
     public Result confirm(String rawEmail, VerificationPurpose purpose, String code) {
-        String email = rawEmail.trim().toLowerCase();
-        Instant now = Instant.now();
+        String email = rawEmail.trim().toLowerCase(Locale.ROOT);
 
         // 용도가 섞이지 않도록 (email, purpose)로 찾는다 (REQ-EV-005).
         EmailVerification verification = verificationRepository
                 .findTopByEmailAndPurposeOrderByCreatedAtDesc(email, purpose)
                 .orElseThrow(() -> new BusinessException(VerificationErrorCode.CODE_EXPIRED));
+        Instant now = Instant.now();
 
         // 요청 이력 없음 · 만료 · 5회 폐기 · 이미 사용됨은 모두 같은 응답으로 묶인다 (명세의 ❌ 실패 2).
         if (verification.isUnusable(now, properties.maxAttempts())) {

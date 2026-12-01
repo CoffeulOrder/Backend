@@ -78,13 +78,10 @@ public class SesVerificationMailSender implements VerificationMailSender {
     }
 
     private String subjectOf(VerificationPurpose purpose) {
-        return purpose == VerificationPurpose.PASSWORD_RESET
-                ? "[Coffeul] 비밀번호 재설정 인증코드"
-                : "[Coffeul] 회원가입 인증코드";
+        return "[Coffeul] %s 인증코드".formatted(purposeLabel(purpose));
     }
 
     private String bodyOf(VerificationPurpose purpose, String code) {
-        String what = purpose == VerificationPurpose.PASSWORD_RESET ? "비밀번호 재설정" : "회원가입";
         return """
                 Coffeul %s 인증코드예요.
 
@@ -92,7 +89,15 @@ public class SesVerificationMailSender implements VerificationMailSender {
 
                 %d분 안에 입력해주세요.
                 본인이 요청한 게 아니면 이 메일은 무시하셔도 됩니다.
-                """.formatted(what, code, codeTtlMinutes);
+                """.formatted(purposeLabel(purpose), code, codeTtlMinutes);
+    }
+
+    private String purposeLabel(VerificationPurpose purpose) {
+        return switch (purpose) {
+            case SIGNUP -> "회원가입";
+            case PASSWORD_RESET -> "비밀번호 재설정";
+            case STUDENT_REVERIFY -> "재학생 재인증";
+        };
     }
 
     /** 로그에 이메일 전체를 남기지 않는다 (개인정보). st***@g.eulji.ac.kr 형태. */

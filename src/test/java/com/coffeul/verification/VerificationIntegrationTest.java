@@ -4,6 +4,7 @@ import com.coffeul.AbstractIntegrationTest;
 import com.coffeul.support.MailTestConfig;
 import com.coffeul.support.RecordingMailSender;
 import com.coffeul.support.TestFixtures;
+import com.coffeul.verification.api.EmailVerificationApi;
 import com.coffeul.verification.application.VerificationCleanupJob;
 import com.coffeul.verification.api.VerificationPurpose;
 import com.coffeul.verification.infrastructure.VerificationHasher;
@@ -11,6 +12,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -18,11 +21,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,6 +56,10 @@ class VerificationIntegrationTest extends AbstractIntegrationTest {
     private RecordingMailSender mailSender;
     @Autowired
     private VerificationCleanupJob cleanupJob;
+    @Autowired
+    private EmailVerificationApi verificationApi;
+    @Autowired
+    private TransactionTemplate transactions;
 
     private TestFixtures fixtures;
     private long schoolId;
@@ -149,12 +163,16 @@ class VerificationIntegrationTest extends AbstractIntegrationTest {
         assertThat(fixtures.countEmailVerifications(email)).isZero();
     }
 
-    @Test
-    void 가입되지_않은_이메일의_비밀번호_재설정은_200이지만_메일은_나가지_않는다() throws Exception {
-        mockMvc.perform(sendRequest(email, "PASSWORD_RESET"))
+    @ParameterizedTest
+    @ValueSource(strings = {"PASSWORD_RESET", "STUDENT_REVERIFY"})
+    void 가입되지_않은_이메일에도_같은_응답과_재발송_제한을_적용한다(String purpose) throws Exception {
+        mockMvc.perform(sendRequest(email, purpose))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value(email));
 
+        mockMvc.perform(sendRequest(email, purpose))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("EV002"));
         assertThat(mailSender.sendCount).isZero();
         // 행은 남긴다 — 가입된 이메일만 재발송 제한에 걸리면 그 차이로 가입 여부가 드러난다.
         assertThat(fixtures.countEmailVerifications(email)).isEqualTo(1);
@@ -184,6 +202,10 @@ class VerificationIntegrationTest extends AbstractIntegrationTest {
         assertThat(token).startsWith("evt_");
         // 토큰은 평문으로 저장되지 않는다 — DB엔 SHA-256만.
         assertThat(fixtures.tokenHashOf(email)).isEqualTo(VerificationHasher.sha256Hex(token));
+        Instant verifiedAt = verifiedAt(VerificationPurpose.SIGNUP);
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId,
+                verifiedAt, verifiedAt.plusSeconds(1))).isFalse();
+        assertThat(verificationApi.consume(token, VerificationPurpose.SIGNUP).verifiedAt()).isEqualTo(verifiedAt);
     }
 
     @Test
@@ -245,6 +267,72 @@ class VerificationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("EV005"));
     }
 
+    @Test
+    void 재학생_증명은_이메일_학교_학기와_만료가_맞을_때만_소비된다() throws Exception {
+        fixtures.createMember(schoolId, email, "ACTIVE");
+        String purpose = VerificationPurpose.STUDENT_REVERIFY.name();
+        String code = sendAndCaptureCode(purpose);
+        assertThat(mailSender.lastPurpose).isEqualTo(VerificationPurpose.STUDENT_REVERIFY);
+        mockMvc.perform(confirmRequest(email, "PASSWORD_RESET", code)).andExpect(status().isGone());
+        String token = confirmToken(purpose, code);
+        Instant verifiedAt = verifiedAt(VerificationPurpose.STUDENT_REVERIFY);
+        Instant now = verifiedAt.plusSeconds(1);
+
+        assertThat(verificationApi.tryConsumeStudentReverification(token, "other" + email, schoolId, verifiedAt, now))
+                .isFalse();
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId + 1, verifiedAt, now))
+                .isFalse();
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId,
+                verifiedAt.plus(1, ChronoUnit.MICROS), now)).isFalse();
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId,
+                verifiedAt, verifiedAt.plusSeconds(1801))).isFalse();
+
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId, verifiedAt, now)).isTrue();
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId, verifiedAt, now)).isFalse();
+        mockMvc.perform(confirmRequest(email, purpose, code))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.code").value("EV005"));
+    }
+
+    @Test
+    void 재학생_증명_소비는_호출자가_롤백하면_재시도할_수_있다() throws Exception {
+        fixtures.createMember(schoolId, email, "ACTIVE");
+        String purpose = VerificationPurpose.STUDENT_REVERIFY.name();
+        String token = confirmToken(purpose, sendAndCaptureCode(purpose));
+        Instant verifiedAt = verifiedAt(VerificationPurpose.STUDENT_REVERIFY);
+        Instant now = verifiedAt.plusSeconds(1);
+
+        transactions.executeWithoutResult(status -> {
+            assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId, verifiedAt, now))
+                    .isTrue();
+            status.setRollbackOnly();
+        });
+        assertThat(verificationApi.tryConsumeStudentReverification(token, email, schoolId, verifiedAt, now)).isTrue();
+    }
+
+    @Test
+    void 재학생_증명을_동시에_소비해도_한_요청만_성공한다() throws Exception {
+        fixtures.createMember(schoolId, email, "ACTIVE");
+        String purpose = VerificationPurpose.STUDENT_REVERIFY.name();
+        String token = confirmToken(purpose, sendAndCaptureCode(purpose));
+        Instant verifiedAt = verifiedAt(VerificationPurpose.STUDENT_REVERIFY);
+        Instant now = verifiedAt.plusSeconds(1);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Boolean> consume = () -> {
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("재인증 경합 시작 시간 초과");
+                }
+                return verificationApi.tryConsumeStudentReverification(token, email, schoolId, verifiedAt, now);
+            };
+            var first = executor.submit(consume);
+            var second = executor.submit(consume);
+            start.countDown();
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+    }
+
     // ---------- 스케줄 작업 ----------
 
     @Test
@@ -266,6 +354,19 @@ class VerificationIntegrationTest extends AbstractIntegrationTest {
     private String sendAndCaptureCode(String purpose) throws Exception {
         mockMvc.perform(sendRequest(email, purpose)).andExpect(status().isOk());
         return mailSender.lastCode;
+    }
+
+    private String confirmToken(String purpose, String code) throws Exception {
+        MvcResult result = mockMvc.perform(confirmRequest(email, purpose, code))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data")
+                .path("verificationToken").asText();
+    }
+
+    private Instant verifiedAt(VerificationPurpose purpose) {
+        Timestamp value = jdbcTemplate.queryForObject("SELECT verified_at FROM email_verification WHERE email=? AND purpose=?",
+                Timestamp.class, email, purpose.name());
+        return value.toInstant();
     }
 
     private MockHttpServletRequestBuilder sendRequest(String targetEmail, String purpose) throws Exception {

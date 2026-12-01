@@ -20,7 +20,9 @@ public interface MemberCredentialPort {
     /** 실패 1회를 반영한다. lockedUntil이 null이 아니면 이번 실패로 잠금까지 같이 건다. */
     void recordLoginFailure(Long memberId, Instant now, Instant lockedUntil);
 
-    record MemberCredential(Long memberId, Long schoolId, String name, String passwordHash, boolean active,
-                             int failedLoginCount, Instant lockedUntil) {
+    boolean tryReverifyStudent(Long memberId, String token, Instant termStartedAt, Instant now);
+
+    record MemberCredential(Long memberId, Long schoolId, String name, String nickname, String passwordHash, boolean active,
+                             int failedLoginCount, Instant lockedUntil, Instant studentVerifiedAt) {
     }
 }

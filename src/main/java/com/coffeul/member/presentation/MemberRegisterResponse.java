@@ -3,6 +3,7 @@ package com.coffeul.member.presentation;
 public record MemberRegisterResponse(
         Long memberId,
         String name,
+        String nickname,
         String email,
         SchoolSummary school,
         String accessToken,

@@ -108,9 +108,11 @@ class MyPageIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(
                                 Map.of("currentPassword", "coffee1234", "newPassword", "latte5678"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value("비밀번호를 바꿨어요. 다시 로그인해주세요."));
+                .andExpect(jsonPath("$.message").value("비밀번호를 바꿨어요."))
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty());
 
-        assertThat(fixtures.countActiveRefreshTokensBySubject("MEMBER", memberId)).isZero();
+        assertThat(fixtures.countActiveRefreshTokensBySubject("MEMBER", memberId)).isEqualTo(1);
         login(email, "latte5678").andExpect(status().isOk());
         login(email, "coffee1234").andExpect(status().isUnauthorized());
     }

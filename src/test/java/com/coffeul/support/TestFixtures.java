@@ -134,15 +134,15 @@ public class TestFixtures {
     }
 
     public long createMember(long schoolId, String email, String status) {
-        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`) " +
-                        "VALUES (?, ?, ?, ?, ?)",
-                schoolId, email, "{bcrypt}테스트해시", "테스트회원", status);
+        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`, `student_verified_at`) " +
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                schoolId, email, "{bcrypt}테스트해시", "테스트회원", status, businessClock.instant());
     }
 
     public long createMemberWithPassword(long schoolId, String email, String rawPassword, String status) {
-        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`) " +
-                        "VALUES (?, ?, ?, ?, ?)",
-                schoolId, email, PASSWORD_ENCODER.encode(rawPassword), "테스트회원", status);
+        return insert("INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `status`, `student_verified_at`) " +
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                schoolId, email, PASSWORD_ENCODER.encode(rawPassword), "테스트회원", status, businessClock.instant());
     }
 
     public long createStaffAccount(Long merchantId, String role, String loginId, String rawPassword,
