@@ -9,12 +9,13 @@ import com.coffeul.order.domain.OrderStatusHistory;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
 import com.coffeul.store.api.StoreAccessPolicy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -32,15 +33,17 @@ public class OrderStaffActionService {
     private final OrderStatusHistoryRepository orderStatusHistoryRepository;
     private final StoreAccessPolicy storeAccessPolicy;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     public OrderStaffActionService(OrderRepository orderRepository,
                                     OrderStatusHistoryRepository orderStatusHistoryRepository,
                                     StoreAccessPolicy storeAccessPolicy,
-                                    ApplicationEventPublisher eventPublisher) {
+                                    ApplicationEventPublisher eventPublisher, ObjectProvider<Clock> clocks) {
         this.orderRepository = orderRepository;
         this.orderStatusHistoryRepository = orderStatusHistoryRepository;
         this.storeAccessPolicy = storeAccessPolicy;
         this.eventPublisher = eventPublisher;
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
     @Transactional
@@ -77,10 +80,9 @@ public class OrderStaffActionService {
         }
 
         try {
-            applyTransition.accept(order, Instant.now());
+            applyTransition.accept(order, clock.instant());
         } catch (InvalidOrderTransitionException e) {
-            throw BusinessException.withData(OrderErrorCode.INVALID_TRANSITION,
-                    OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", e.currentStatus()));
+            throw OrderErrorCode.transitionConflict(e);
         }
         orderRepository.save(order);
         orderStatusHistoryRepository.save(

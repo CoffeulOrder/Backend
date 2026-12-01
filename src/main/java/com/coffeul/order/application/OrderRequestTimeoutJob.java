@@ -1,5 +1,6 @@
 package com.coffeul.order.application;
 
+import com.coffeul.order.domain.Order;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.order.infrastructure.OrderRepository.RequestTimeoutCandidate;
 import org.slf4j.Logger;
@@ -11,7 +12,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -52,7 +52,7 @@ public class OrderRequestTimeoutJob {
 
     public int cancelOverdue(Instant now) {
         Objects.requireNonNull(now, "now");
-        Instant threshold = now.minus(Duration.ofMinutes(3));
+        Instant threshold = now.minus(Order.REQUEST_TIMEOUT);
         Instant afterPlacedAt = null;
         Long afterId = null;
         int canceled = 0;

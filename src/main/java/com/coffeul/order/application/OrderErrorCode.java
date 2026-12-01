@@ -1,6 +1,10 @@
 package com.coffeul.order.application;
 
+import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.ErrorCode;
+import com.coffeul.order.domain.InvalidOrderTransitionException;
+
+import java.util.Map;
 
 /** 주문 생성(MS-16) 실패 코드 — api.py 원본 그대로. */
 public enum OrderErrorCode implements ErrorCode {
@@ -23,6 +27,21 @@ public enum OrderErrorCode implements ErrorCode {
         this.status = status;
         this.code = code;
         this.message = message;
+    }
+
+    static BusinessException transitionConflict(InvalidOrderTransitionException exception) {
+        if (exception.requestDeadlineAt() != null) {
+            return BusinessException.withData(INVALID_TRANSITION, "수락 대기 시간이 지났어요.", Map.of(
+                    "currentStatus", exception.currentStatus(),
+                    "requestDeadlineAt", exception.requestDeadlineAt(),
+                    "cancelable", false));
+        }
+        return transitionConflict(exception.currentStatus());
+    }
+
+    static BusinessException transitionConflict(String currentStatus) {
+        return BusinessException.withData(INVALID_TRANSITION, INVALID_TRANSITION.message(),
+                Map.of("currentStatus", currentStatus));
     }
 
     @Override
