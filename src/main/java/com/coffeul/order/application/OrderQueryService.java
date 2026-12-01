@@ -10,12 +10,14 @@ import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.store.api.StoreQueryApi;
 import com.coffeul.store.api.StoreView;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -46,16 +48,19 @@ public class OrderQueryService {
     private final OrderLineOptionRepository orderLineOptionRepository;
     private final StoreQueryApi storeQueryApi;
     private final PaymentCancellationApi cancellations;
+    private final Clock clock;
 
     public OrderQueryService(OrderRepository orderRepository,
                               OrderLineRepository orderLineRepository,
                               OrderLineOptionRepository orderLineOptionRepository,
-                              StoreQueryApi storeQueryApi, PaymentCancellationApi cancellations) {
+                              StoreQueryApi storeQueryApi, PaymentCancellationApi cancellations,
+                              ObjectProvider<Clock> clocks) {
         this.orderRepository = orderRepository;
         this.orderLineRepository = orderLineRepository;
         this.orderLineOptionRepository = orderLineOptionRepository;
         this.storeQueryApi = storeQueryApi;
         this.cancellations = cancellations;
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
     public record ListItem(Long orderId, String orderCode, String storeName, String status, Short pickupNo,
@@ -108,8 +113,7 @@ public class OrderQueryService {
             aheadCount = orderRepository.countByStoreIdAndStatusInAndPlacedAtLessThan(
                     order.getStoreId(), WAITING_STATUSES, order.getPlacedAt());
         }
-        // 고객이 취소할 수 있는 건 매장이 아직 수락하지 않은 REQUESTED뿐이다(명세 memo).
-        boolean cancelable = Order.STATUS_REQUESTED.equals(order.getStatus());
+        boolean cancelable = order.isCustomerCancelable(clock.instant());
 
         String refundStatus = Order.STATUS_CANCELED.equals(order.getStatus()) || Order.STATUS_REJECTED.equals(order.getStatus())
                 || Order.STATUS_EXPIRED.equals(order.getStatus()) || Order.STATUS_AUTO_CANCELED.equals(order.getStatus())

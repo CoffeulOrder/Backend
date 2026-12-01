@@ -21,6 +21,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -71,6 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 접수 대기 자동 취소와 영속 환불 작업을 실제 MySQL·모의 PG로 검증한다. */
 @ActiveProfiles("dev")
+@Import(OrderRequestTimeoutIntegrationTest.OrderClockConfiguration.class)
 @TestPropertySource(properties = {"coffeul.payment.gateway=portone", "coffeul.payment.cancel.batch-size=100",
         "coffeul.order.request-timeout.batch-size=2"})
 class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
@@ -81,6 +85,14 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     private static final String CHANNEL = "channel-request-timeout-test";
     private static final String TIMEOUT_REASON = "접수 대기 3분 초과";
     private static final int AMOUNT = 4000;
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class OrderClockConfiguration {
+        @Bean
+        Clock orderClock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+    }
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mvc;
@@ -145,6 +157,41 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
                 Arguments.of("oneMicrosecondBeforeDeadline", cutoff.plusNanos(1000), false),
                 Arguments.of("exactDeadline", cutoff, true),
                 Arguments.of("oneMicrosecondAfterDeadline", cutoff.minusNanos(1000), true));
+    }
+
+    static Stream<Arguments> requestActionCutoffCases() {
+        return Stream.of("accept", "cancel", "reject").flatMap(action -> Stream.of(
+                Arguments.of(action, 179, false), Arguments.of(action, 180, true),
+                Arguments.of(action, 181, true)));
+    }
+
+    @ParameterizedTest(name = "{0} at {1}s")
+    @MethodSource("requestActionCutoffCases")
+    void requestActionsAndCancelableUseTheSameDeadline(String action, int elapsedSeconds, boolean timedOut) throws Exception {
+        long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(elapsedSeconds));
+        mvc.perform(get("/api/v1/orders/{orderId}", orderId).header("Authorization", customer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.cancelable").value(!timedOut));
+
+        if (!timedOut) {
+            int success = "accept".equals(action) ? 200 : 202;
+            compete(orderId, action).andExpect(status().is(success));
+            compete(orderId, action).andExpect(status().is(success));
+            assertThat(refundCount(orderId)).isEqualTo("accept".equals(action) ? 0 : 1);
+            assertThat(timeout.cancelIfOverdue(orderId, NOW.plusSeconds(1))).isFalse();
+            return;
+        }
+
+        compete(orderId, action).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OD006"))
+                .andExpect(jsonPath("$.data.currentStatus").value("REQUESTED"))
+                .andExpect(jsonPath("$.data.cancelable").value(false))
+                .andExpect(jsonPath("$.data.requestDeadlineAt").exists());
+        assertThat(orderStatus(orderId)).isEqualTo("REQUESTED");
+        assertThat(refundCount(orderId)).isZero();
+        assertThat(timeout.cancelIfOverdue(orderId, NOW)).isTrue();
+        compete(orderId, action).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.data.currentStatus").value("AUTO_CANCELED"));
+        assertAutoCanceled(orderId);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -239,23 +286,8 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         List<Integer> responses = runConcurrently(List.of(
                 () -> timeout.cancelIfOverdue(orderId, NOW) ? 200 : 409,
                 () -> compete(orderId, action).andReturn().getResponse().getStatus()));
-        String terminal = orderStatus(orderId);
-        boolean automatic = "AUTO_CANCELED".equals(terminal);
-        if (automatic) {
-            assertThat(responses).containsExactly(200, 409);
-            assertAutoCanceled(orderId);
-        } else {
-            assertThat(responses).containsExactly(409, "accept".equals(action) ? 200 : 202);
-            assertThat(terminal).isEqualTo(switch (action) {
-                case "accept" -> "ACCEPTED";
-                case "cancel" -> "CANCELED";
-                case "reject" -> "REJECTED";
-                default -> throw new IllegalArgumentException("지원하지 않는 경합 동작: " + action);
-            });
-            assertThat(eventAt(orderId, "auto_canceled_at")).isNull();
-            assertThat(autoHistoryCount(orderId)).isZero();
-        }
-        assertThat(refundCount(orderId)).isEqualTo("ACCEPTED".equals(terminal) ? 0 : 1);
+        assertThat(responses).containsExactly(200, 409);
+        assertAutoCanceled(orderId);
         assertThat(count("SELECT COUNT(*) FROM order_status_history WHERE order_id=?", orderId)).isEqualTo(1);
     }
 
