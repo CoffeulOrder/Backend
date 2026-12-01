@@ -107,6 +107,10 @@ class PickupHoldSettingsIntegrationTest extends AbstractIntegrationTest {
         update(owner, 15, "18:30").andExpect(status().isOk());
         mvc.perform(get(BOARD, storeId).header("Authorization", staff)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orders[0].cleanupAvailableAt").value("2026-12-01T18:00:00+09:00"));
+        String customer = "Bearer " + tokens.encode(new AuthUser(memberId, AuthUser.SubjectType.MEMBER,
+                AuthUser.Role.CUSTOMER, schoolId, null), Instant.now());
+        mvc.perform(get("/api/v1/orders/{id}", id).header("Authorization", customer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pickupDeadline").value("2026-12-01T18:00:00+09:00"));
         mvc.perform(post("/api/v1/staff/orders/{id}/cleanup", id).header("Authorization", staff))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.data.cleanupAvailableAt").value("2026-12-01T18:00:00+09:00"));
     }

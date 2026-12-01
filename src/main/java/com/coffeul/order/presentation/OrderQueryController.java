@@ -76,7 +76,8 @@ public class OrderQueryController {
                 detail.aheadCount(), detail.cancelable(), items,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
-                order.getFulfillmentType(), detail.refund()));
+                order.getFulfillmentType(), detail.refund(),
+                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
     }
 
     /**

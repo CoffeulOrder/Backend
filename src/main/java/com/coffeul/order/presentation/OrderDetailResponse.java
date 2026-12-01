@@ -13,7 +13,8 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
                                    String rejectReason, Timeline timeline, String refundStatus,
                                    String rejectReasonDetail,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) String fulfillmentType,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) PaymentCancellationApi.RefundSummary refund) {
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) PaymentCancellationApi.RefundSummary refund,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime pickupDeadline) {
 
     public record Store(Long storeId, String name) {
     }
