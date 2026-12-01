@@ -8,6 +8,7 @@ import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderStatusHistory;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
+import com.coffeul.store.api.PickupHoldPolicy;
 import com.coffeul.store.api.StoreAccessPolicy;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,16 +35,19 @@ public class OrderStaffActionService {
     private final StoreAccessPolicy storeAccessPolicy;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final PickupHoldPolicy pickupHold;
 
     public OrderStaffActionService(OrderRepository orderRepository,
                                     OrderStatusHistoryRepository orderStatusHistoryRepository,
                                     StoreAccessPolicy storeAccessPolicy,
-                                    ApplicationEventPublisher eventPublisher, ObjectProvider<Clock> clocks) {
+                                    ApplicationEventPublisher eventPublisher, ObjectProvider<Clock> clocks,
+                                    PickupHoldPolicy pickupHold) {
         this.orderRepository = orderRepository;
         this.orderStatusHistoryRepository = orderStatusHistoryRepository;
         this.storeAccessPolicy = storeAccessPolicy;
         this.eventPublisher = eventPublisher;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
+        this.pickupHold = pickupHold;
     }
 
     @Transactional
@@ -58,7 +62,8 @@ public class OrderStaffActionService {
 
     @Transactional
     public Order ready(AuthUser staff, Long orderId) {
-        return transition(staff, orderId, Order.STATUS_MAKING, Order.STATUS_READY, Order::markReady,
+        return transition(staff, orderId, Order.STATUS_MAKING, Order.STATUS_READY,
+                (order, now) -> order.markReady(now, pickupHold.cleanupAvailableAt(order.getStoreId(), order.getBusinessDate(), now)),
                 order -> eventPublisher.publishEvent(
                         new OrderReadyEvent(order.getId(), order.getStoreId(), order.getMemberId(), order.getPickupNo())));
     }

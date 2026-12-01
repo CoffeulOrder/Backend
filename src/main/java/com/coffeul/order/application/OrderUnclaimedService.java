@@ -18,7 +18,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 준비 후 20분이 지난 미수령 주문을 직원이 직접 정리한다. 결제·환불은 변경하지 않는다. */
+/** 주문의 보관 기한이 지난 미수령 주문을 직원이 직접 정리한다. 결제·환불은 변경하지 않는다. */
 @Service
 public class OrderUnclaimedService {
 
@@ -60,7 +60,7 @@ public class OrderUnclaimedService {
                         order.getCleanupAvailableAt(), ZoneOffset.ofHours(9)));
             }
             String message = Order.STATUS_READY.equals(order.getStatus())
-                    ? "준비 후 20분이 지나야 정리할 수 있어요."
+                    ? "픽업 보관 시간이 지난 뒤 정리할 수 있어요."
                     : OrderErrorCode.INVALID_TRANSITION.message();
             throw BusinessException.withData(OrderErrorCode.INVALID_TRANSITION, message, data);
         }

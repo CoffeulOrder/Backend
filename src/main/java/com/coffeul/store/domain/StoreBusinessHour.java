@@ -21,10 +21,24 @@ public class StoreBusinessHour {
     @Column(name = "close_time")
     private LocalTime closeTime;
 
+    @Column(name = "last_order_time")
+    private LocalTime lastOrderTime;
+
     @Column(name = "is_closed", nullable = false)
     private boolean closed;
 
     protected StoreBusinessHour() {
+    }
+
+    public StoreBusinessHour(Long storeId, int dayOfWeek) {
+        this.id = new StoreBusinessHourId(storeId, dayOfWeek);
+    }
+
+    public void changeHours(LocalTime openTime, LocalTime closeTime, LocalTime lastOrderTime, boolean closed) {
+        this.openTime = openTime;
+        this.closeTime = closeTime;
+        this.lastOrderTime = lastOrderTime;
+        this.closed = closed;
     }
 
     public Long getStoreId() {
@@ -41,6 +55,10 @@ public class StoreBusinessHour {
 
     public LocalTime getCloseTime() {
         return closeTime;
+    }
+
+    public LocalTime getLastOrderTime() {
+        return lastOrderTime;
     }
 
     public boolean isClosed() {

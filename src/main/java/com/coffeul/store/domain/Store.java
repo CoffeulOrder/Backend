@@ -1,15 +1,18 @@
 package com.coffeul.store.domain;
 
+import com.coffeul.store.api.PickupHoldPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 /** schema.sql `store` 테이블 매핑. */
 @Entity
 @Table(name = "store")
+@DynamicUpdate
 public class Store {
 
     public static final String STATUS_OPEN = "OPEN";
@@ -37,6 +40,9 @@ public class Store {
 
     @Column(name = "notice", length = 500)
     private String notice;
+
+    @Column(name = "pickup_hold_minutes", nullable = false)
+    private int pickupHoldMinutes = PickupHoldPolicy.DEFAULT_MINUTES;
 
     protected Store() {
     }
@@ -67,6 +73,14 @@ public class Store {
 
     public String getNotice() {
         return notice;
+    }
+
+    public int getPickupHoldMinutes() {
+        return pickupHoldMinutes;
+    }
+
+    public void changePickupHoldMinutes(int minutes) {
+        this.pickupHoldMinutes = minutes;
     }
 
     public boolean isOpen() {

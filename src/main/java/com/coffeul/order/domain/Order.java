@@ -1,5 +1,6 @@
 package com.coffeul.order.domain;
 
+import com.coffeul.store.api.PickupHoldPolicy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -101,6 +102,9 @@ public class Order {
 
     @Column(name = "ready_at")
     private Instant readyAt;
+
+    @Column(name = "cleanup_available_at")
+    private Instant cleanupAvailableAt;
 
     @Column(name = "completed_at")
     private Instant completedAt;
@@ -282,7 +286,10 @@ public class Order {
     public Instant getUnclaimedAt() { return unclaimedAt; }
 
     public Instant getCleanupAvailableAt() {
-        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(20));
+        if (cleanupAvailableAt != null) {
+            return cleanupAvailableAt;
+        }
+        return readyAt == null ? null : readyAt.plus(Duration.ofMinutes(PickupHoldPolicy.DEFAULT_MINUTES));
     }
 
     public Instant getPartiallyRefundedAt() { return partiallyRefundedAt; }
@@ -330,7 +337,11 @@ public class Order {
 
     public boolean isRequestTimeoutDue(Instant now) {
         return STATUS_REQUESTED.equals(status) && placedAt != null
-                && !placedAt.plus(REQUEST_TIMEOUT).isAfter(now);
+                && !getRequestDeadlineAt().isAfter(now);
+    }
+
+    public Instant getRequestDeadlineAt() {
+        return placedAt == null ? null : placedAt.plus(REQUEST_TIMEOUT);
     }
 
     public boolean isCustomerCancelable(Instant now) {
@@ -340,7 +351,7 @@ public class Order {
     private void requireOpenRequest(Instant now) {
         requireStatus(STATUS_REQUESTED);
         if (isRequestTimeoutDue(now)) {
-            throw new InvalidOrderTransitionException(status, placedAt.plus(REQUEST_TIMEOUT));
+            throw new InvalidOrderTransitionException(status, getRequestDeadlineAt());
         }
     }
 
@@ -400,10 +411,11 @@ public class Order {
     }
 
     /** MS-25 픽업 대기: MAKING → READY. */
-    public void markReady(Instant now) {
+    public void markReady(Instant now, Instant cleanupAvailableAt) {
         requireStatus(STATUS_MAKING);
         status = STATUS_READY;
         readyAt = now;
+        this.cleanupAvailableAt = cleanupAvailableAt;
     }
 
     /** MS-26 픽업 완료: READY → COMPLETED. */
