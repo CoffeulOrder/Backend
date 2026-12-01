@@ -35,11 +35,23 @@ services:
       PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-fake}
       MAIL_PROVIDER: ${MAIL_PROVIDER:-log}
       MAIL_FROM: no-reply@orso.it.kr
+      # 메뉴 사진: 비공개 S3 버킷에 올리고 CloudFront 주소로 읽는다. Parameter Store /ormo/dev/FILE_* · CDN_BASE_URL. 없으면 컨테이너 안 디스크에 쓴다(재배포하면 사라진다).
+      FILE_STORAGE: ${FILE_STORAGE:-local}
+      FILE_BUCKET: ${FILE_BUCKET:-}
+      CDN_BASE_URL: ${CDN_BASE_URL:-}
       # dev 전용 가짜 결제 확정(루트 docker-compose.yml과 같다). dev 프로필 + fake 게이트웨이일 때만 동작한다. 운영 서버에는 넣지 않는다.
       # 포트원(PAYMENT_GATEWAY=portone)일 때만 쓰인다. 값은 Parameter Store /ormo/dev/PORTONE_* 에서 온다.
       COFFEUL_PAYMENT_PORTONE_API_SECRET: ${PORTONE_API_SECRET:-}
       COFFEUL_PAYMENT_PORTONE_WEBHOOK_SECRET: ${PORTONE_WEBHOOK_SECRET:-}
       COFFEUL_PAYMENT_PORTONE_WEBHOOK_ENABLED: ${PORTONE_WEBHOOK_ENABLED:-false}
+      # 서비스 점검 · 앱 최소 버전(GET /api/v1/app/status). Parameter Store /ormo/dev/APP_* 에서 온다. 없으면 점검 아님 · 강제 업데이트 없음.
+      APP_MAINTENANCE_ACTIVE: ${APP_MAINTENANCE_ACTIVE:-false}
+      APP_MAINTENANCE_MESSAGE: ${APP_MAINTENANCE_MESSAGE:-}
+      APP_MAINTENANCE_ENDS_AT: ${APP_MAINTENANCE_ENDS_AT:-}
+      APP_MIN_VERSION_CUSTOMER_ANDROID: ${APP_MIN_VERSION_CUSTOMER_ANDROID:-}
+      APP_MIN_VERSION_CUSTOMER_IOS: ${APP_MIN_VERSION_CUSTOMER_IOS:-}
+      APP_MIN_VERSION_STAFF_ANDROID: ${APP_MIN_VERSION_STAFF_ANDROID:-}
+      APP_MIN_VERSION_STAFF_IOS: ${APP_MIN_VERSION_STAFF_IOS:-}
       SPRING_APPLICATION_JSON: '{"coffeul.dev.payment-flow-enabled":true}'
       JAVA_TOOL_OPTIONS: "-Xmx768m"
     expose:
