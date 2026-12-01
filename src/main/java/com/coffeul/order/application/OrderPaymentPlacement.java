@@ -12,6 +12,7 @@ import com.coffeul.order.infrastructure.OrderDailyCounterRepository;
 import com.coffeul.order.infrastructure.OrderLineOptionRepository;
 import com.coffeul.order.infrastructure.OrderLineRepository;
 import com.coffeul.order.infrastructure.OrderRepository;
+import com.coffeul.order.infrastructure.OrderRequestTimeoutPolicyRepository;
 import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
 import com.coffeul.store.api.StoreErrorCode;
 import com.coffeul.store.api.StoreQueryApi;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -33,11 +35,13 @@ class OrderPaymentPlacement {
     private final OrderLineOptionRepository options;
     private final StoreQueryApi stores;
     private final MenuQueryApi menus;
+    private final OrderRequestTimeoutPolicyRepository requestTimeoutPolicy;
     private final ZoneId businessZone;
 
     OrderPaymentPlacement(OrderRepository orders, OrderStatusHistoryRepository histories,
                           OrderDailyCounterRepository counters, OrderLineRepository lines,
                           OrderLineOptionRepository options, StoreQueryApi stores, MenuQueryApi menus,
+                          OrderRequestTimeoutPolicyRepository requestTimeoutPolicy,
                           @Value("${coffeul.business-zone:Asia/Seoul}") String businessZone) {
         this.orders = orders;
         this.histories = histories;
@@ -46,6 +50,7 @@ class OrderPaymentPlacement {
         this.options = options;
         this.stores = stores;
         this.menus = menus;
+        this.requestTimeoutPolicy = requestTimeoutPolicy;
         this.businessZone = ZoneId.of(businessZone);
     }
 
@@ -73,8 +78,10 @@ class OrderPaymentPlacement {
     }
 
     void place(Order order, Instant now, String reason) {
-        LocalDate businessDate = LocalDate.ofInstant(now, businessZone);
-        order.place(now, businessDate, counters.next(order.getStoreId(), businessDate));
+        Instant placedAt = now.truncatedTo(ChronoUnit.MICROS);
+        LocalDate businessDate = LocalDate.ofInstant(placedAt, businessZone);
+        Instant requestDeadlineAt = placedAt.plusSeconds(requestTimeoutPolicy.timeoutSeconds());
+        order.place(placedAt, businessDate, counters.next(order.getStoreId(), businessDate), requestDeadlineAt);
         orders.save(order);
         histories.save(OrderStatusHistory.transitioned(order.getId(), Order.STATUS_PENDING_PAYMENT,
                 Order.STATUS_REQUESTED, "SYSTEM", null, reason));

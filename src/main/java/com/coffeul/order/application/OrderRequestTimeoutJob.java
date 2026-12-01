@@ -1,6 +1,5 @@
 package com.coffeul.order.application;
 
-import com.coffeul.order.domain.Order;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.order.infrastructure.OrderRepository.RequestTimeoutCandidate;
 import org.slf4j.Logger;
@@ -16,7 +15,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
-/** 3분 경과부터 주기적으로 처리한다. 건별 실패는 다음 주기에 재시도하며 나머지 주문을 막지 않는다. */
+/** 접수 때 저장한 기한을 기준으로 주기적으로 처리하며, 건별 실패는 다음 주기에 재시도한다. */
 @Component
 public class OrderRequestTimeoutJob {
 
@@ -52,13 +51,12 @@ public class OrderRequestTimeoutJob {
 
     public int cancelOverdue(Instant now) {
         Objects.requireNonNull(now, "now");
-        Instant threshold = now.minus(Order.REQUEST_TIMEOUT);
-        Instant afterPlacedAt = null;
+        Instant afterDeadline = null;
         Long afterId = null;
         int canceled = 0;
         for (int batch = 0; batch < maxBatches; batch++) {
             List<RequestTimeoutCandidate> candidates = orders.findRequestTimeoutCandidates(
-                    threshold, afterPlacedAt, afterId, PageRequest.of(0, batchSize));
+                    now, afterDeadline, afterId, PageRequest.of(0, batchSize));
             if (candidates.isEmpty()) {
                 return canceled;
             }
@@ -71,7 +69,7 @@ public class OrderRequestTimeoutJob {
                     // 예외 원문에는 결제 응답 등이 섞일 수 있어 식별자와 고정 문구만 기록한다.
                     log.warn("ORDER_REQUEST_TIMEOUT_DEFERRED orderId={}", candidate.getId());
                 }
-                afterPlacedAt = candidate.getPlacedAt();
+                afterDeadline = candidate.getRequestDeadlineAt();
                 afterId = candidate.getId();
             }
             if (candidates.size() < batchSize) {

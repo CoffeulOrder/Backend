@@ -147,7 +147,8 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     void keepUnfinishedFixturesOutsideTheNextManualBatch() {
         if (storeId != 0) {
             // 이 클래스가 소유한 합성 주문만 옮긴다. 다른 시험의 현재 시각 주문은 NOW보다 뒤라 검색되지 않는다.
-            jdbc.update("UPDATE orders SET placed_at=? WHERE store_id=? AND status='REQUESTED'", NOW.plusSeconds(86400), storeId);
+            jdbc.update("UPDATE orders SET placed_at=?,request_deadline_at=? WHERE store_id=? AND status='REQUESTED'",
+                    NOW.plusSeconds(86400), NOW.plusSeconds(86580), storeId);
         }
     }
 
@@ -226,6 +227,40 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void configurableDeadlinesDriveBoardCancelAndWorkerAtTheSameBoundary() throws Exception {
+        long shortOrder = approvedOrder("REQUESTED", NOW.minusSeconds(90));
+        Instant longDeadline = NOW.plusSeconds(60);
+        long longOrder = approvedOrder("REQUESTED", NOW.minusSeconds(240));
+        jdbc.update("UPDATE orders SET request_deadline_at=? WHERE id=?", NOW, shortOrder);
+        jdbc.update("UPDATE orders SET request_deadline_at=? WHERE id=?", longDeadline, longOrder);
+
+        mvc.perform(get("/api/v1/staff/stores/{storeId}/orders/active", storeId).header("Authorization", staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orders[?(@.orderId == " + shortOrder + ")].requestDeadlineAt").value(contains(kst(NOW))))
+                .andExpect(jsonPath("$.data.orders[?(@.orderId == " + longOrder + ")].requestDeadlineAt").value(contains(kst(longDeadline))));
+        mvc.perform(get("/api/v1/orders/{orderId}", shortOrder).header("Authorization", customer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.cancelable").value(false));
+        mvc.perform(get("/api/v1/orders/{orderId}", longOrder).header("Authorization", customer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.cancelable").value(true));
+        for (String action : List.of("accept", "cancel", "reject")) {
+            compete(shortOrder, action).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("OD006"))
+                    .andExpect(jsonPath("$.data.requestDeadlineAt").value(NOW.toString()))
+                    .andExpect(jsonPath("$.data.cancelable").value(false));
+        }
+
+        assertThat(job.cancelOverdue(NOW.minusNanos(1000))).isZero();
+        assertThat(job.cancelOverdue(NOW)).isEqualTo(1);
+        assertAutoCanceled(shortOrder, NOW, "접수 대기 90초 초과");
+        assertThat(orderStatus(longOrder)).isEqualTo("REQUESTED");
+        assertThat(refundCount(longOrder)).isZero();
+        assertThat(job.cancelOverdue(longDeadline.minusNanos(1000))).isZero();
+        assertThat(job.cancelOverdue(longDeadline)).isEqualTo(1);
+        assertAutoCanceled(longOrder, longDeadline, "접수 대기 5분 초과");
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void timeoutMeasuresPlacedAtRatherThanCreationOrPaymentExpiry() {
         long orderId = approvedOrder("REQUESTED", NOW.minusSeconds(179));
         fixtures.setOrderTimes(orderId, NOW.minusSeconds(3600), NOW.minusSeconds(179));
@@ -298,14 +333,14 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         doAnswer(invocation -> {
             invocation.callRealMethod();
             throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
-        }).when(target).requestOrderRequestTimeout(orderId, AMOUNT);
+        }).when(target).requestOrderRequestTimeout(orderId, AMOUNT, TIMEOUT_REASON);
 
         assertThatThrownBy(() -> timeout.cancelIfOverdue(orderId, NOW)).isInstanceOf(BusinessException.class);
         assertThat(orderStatus(orderId)).isEqualTo("REQUESTED");
         assertThat(eventAt(orderId, "auto_canceled_at")).isNull();
         assertThat(refundCount(orderId)).isZero();
         assertThat(autoHistoryCount(orderId)).isZero();
-        doCallRealMethod().when(target).requestOrderRequestTimeout(orderId, AMOUNT);
+        doCallRealMethod().when(target).requestOrderRequestTimeout(orderId, AMOUNT, TIMEOUT_REASON);
         assertThat(timeout.cancelIfOverdue(orderId, NOW)).isTrue();
         assertAutoCanceled(orderId);
     }
@@ -316,14 +351,14 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         long nextOrder = approvedOrder("REQUESTED", NOW.minusSeconds(190));
         PaymentCancellationApi target = AopTestUtils.getUltimateTargetObject(cancellations);
         doThrow(new BusinessException(PaymentErrorCode.SETUP_NOT_READY)).when(target)
-                .requestOrderRequestTimeout(failedOrder, AMOUNT);
+                .requestOrderRequestTimeout(failedOrder, AMOUNT, TIMEOUT_REASON);
 
         assertThat(job.cancelOverdue(NOW)).isEqualTo(1);
         assertThat(orderStatus(failedOrder)).isEqualTo("REQUESTED");
         assertThat(eventAt(failedOrder, "auto_canceled_at")).isNull();
         assertThat(refundCount(failedOrder)).isZero();
         assertAutoCanceled(nextOrder);
-        doCallRealMethod().when(target).requestOrderRequestTimeout(failedOrder, AMOUNT);
+        doCallRealMethod().when(target).requestOrderRequestTimeout(failedOrder, AMOUNT, TIMEOUT_REASON);
         assertThat(job.cancelOverdue(NOW)).isEqualTo(1);
         assertAutoCanceled(failedOrder);
     }
@@ -336,9 +371,9 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         long fourthOrder = approvedOrder("REQUESTED", NOW.minusSeconds(180));
         PaymentCancellationApi target = AopTestUtils.getUltimateTargetObject(cancellations);
         doThrow(new BusinessException(PaymentErrorCode.SETUP_NOT_READY)).when(target)
-                .requestOrderRequestTimeout(firstFailure, AMOUNT);
+                .requestOrderRequestTimeout(firstFailure, AMOUNT, TIMEOUT_REASON);
         doThrow(new BusinessException(PaymentErrorCode.SETUP_NOT_READY)).when(target)
-                .requestOrderRequestTimeout(secondFailure, AMOUNT);
+                .requestOrderRequestTimeout(secondFailure, AMOUNT, TIMEOUT_REASON);
 
         assertThat(job.cancelOverdue(NOW)).isEqualTo(2);
         assertThat(orderStatus(firstFailure)).isEqualTo("REQUESTED");
@@ -347,8 +382,8 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         assertThat(refundCount(secondFailure)).isZero();
         assertAutoCanceled(thirdOrder);
         assertAutoCanceled(fourthOrder);
-        verify(target, times(1)).requestOrderRequestTimeout(firstFailure, AMOUNT);
-        verify(target, times(1)).requestOrderRequestTimeout(secondFailure, AMOUNT);
+        verify(target, times(1)).requestOrderRequestTimeout(firstFailure, AMOUNT, TIMEOUT_REASON);
+        verify(target, times(1)).requestOrderRequestTimeout(secondFailure, AMOUNT, TIMEOUT_REASON);
     }
 
     @ParameterizedTest
@@ -481,8 +516,12 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
     }
 
     private void assertAutoCanceled(long orderId) {
+        assertAutoCanceled(orderId, NOW, TIMEOUT_REASON);
+    }
+
+    private void assertAutoCanceled(long orderId, Instant canceledAt, String reason) {
         assertThat(orderStatus(orderId)).isEqualTo("AUTO_CANCELED");
-        assertThat(eventAt(orderId, "auto_canceled_at")).isEqualTo(NOW);
+        assertThat(eventAt(orderId, "auto_canceled_at")).isEqualTo(canceledAt);
         assertThat(eventAt(orderId, "canceled_at")).isNull();
         assertThat(refundCount(orderId)).isEqualTo(1);
         assertThat(autoHistoryCount(orderId)).isEqualTo(1);
@@ -491,7 +530,9 @@ class OrderRequestTimeoutIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT c.cancel_amount FROM payment_cancel c JOIN payment p ON p.id=c.payment_id "
                 + "WHERE p.order_id=?", Integer.class, orderId)).isEqualTo(AMOUNT);
         assertThat(jdbc.queryForObject("SELECT reason FROM order_status_history WHERE order_id=? AND to_status='AUTO_CANCELED'",
-                String.class, orderId)).isEqualTo(TIMEOUT_REASON);
+                String.class, orderId)).isEqualTo(reason);
+        assertThat(jdbc.queryForObject("SELECT c.cancel_reason FROM payment_cancel c JOIN payment p ON p.id=c.payment_id "
+                + "WHERE p.order_id=?", String.class, orderId)).isEqualTo(reason);
     }
 
     private ResultActions compete(long orderId, String action) throws Exception {

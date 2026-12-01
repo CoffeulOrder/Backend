@@ -185,7 +185,9 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     void invalidActorStatePairIsSkippedByBothDueQueryAndClaim(String actor, String orderStatus) {
         long order = approved("FAKE");
         var cancellation = queue(order);
-        jdbc.update("UPDATE orders SET status = ?, reject_reason_code = 'SOLD_OUT' WHERE id = ?", orderStatus, order);
+        jdbc.update("UPDATE orders SET status = ?, reject_reason_code = 'SOLD_OUT', request_deadline_at = "
+                        + "CASE WHEN ? = 'REQUESTED' THEN TIMESTAMPADD(SECOND, 180, placed_at) ELSE request_deadline_at END "
+                        + "WHERE id = ?", orderStatus, orderStatus, order);
         jdbc.update("UPDATE payment_cancel SET requested_by_type = ? WHERE id = ?", actor, cancellation.cancellationId());
         Instant now = Instant.now();
         assertThat(repository.dueIds("FAKE", now, 100)).doesNotContain(cancellation.cancellationId());
@@ -282,7 +284,8 @@ class PaymentCancellationIntegrationTest extends AbstractIntegrationTest {
     @Test
     void workerWaitsForCommittedCanceledOrderAndSkipsInactiveProvider() {
         long order = approved("FAKE");
-        jdbc.update("UPDATE orders SET status = 'REQUESTED' WHERE id = ?", order);
+        jdbc.update("UPDATE orders SET status = 'REQUESTED', request_deadline_at = TIMESTAMPADD(SECOND, 180, placed_at) "
+                + "WHERE id = ?", order);
         queue(order);
         processor.processBatch();
         assertThat(refundStatus(order)).isEqualTo("REQUESTED");

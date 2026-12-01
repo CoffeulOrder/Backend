@@ -15,6 +15,8 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -25,9 +27,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class TestFixtures {
 
     private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
+    private static final long DEFAULT_REQUEST_TIMEOUT_SECONDS = 180;
 
     private final JdbcTemplate jdbc;
     private final Clock businessClock;
+    private final boolean legacyOrderSchema;
     // uk_orders_pickup_no(store_id, business_date, pickup_no) 충돌 방지 — 테스트마다 새 인스턴스라 1부터 시작해도 안전.
     private final AtomicInteger pickupNoSequence = new AtomicInteger(1);
 
@@ -36,8 +40,17 @@ public class TestFixtures {
     }
 
     public TestFixtures(JdbcTemplate jdbc, Clock businessClock) {
+        this(jdbc, businessClock, false);
+    }
+
+    public static TestFixtures beforeRequestDeadlineMigration(JdbcTemplate jdbc) {
+        return new TestFixtures(jdbc, Clock.system(ZoneId.of("Asia/Seoul")), true);
+    }
+
+    private TestFixtures(JdbcTemplate jdbc, Clock businessClock, boolean legacyOrderSchema) {
         this.jdbc = jdbc;
         this.businessClock = businessClock;
+        this.legacyOrderSchema = legacyOrderSchema;
     }
 
     public long createSchool(String name) {
@@ -234,12 +247,10 @@ public class TestFixtures {
         String rejectReasonCode = "REJECTED".equals(status) ? "OTHER" : null;
         Instant now = businessClock.instant();
 
-        return insert(
-                "INSERT INTO `orders` (`order_code`, `member_id`, `store_id`, `school_id`, `status`, " +
-                        "`business_date`, `pickup_no`, `subtotal_amount`, `discount_amount`, `total_amount`, " +
-                        "`reject_reason_code`, `withdrawal_limit_agreed_at`, `commission_rate_snapshot`, " +
-                        "`idempotency_key`, `request_hash`, `expires_at`, `placed_at`) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        boolean snapshot = !legacyOrderSchema && "REQUESTED".equals(status);
+        String deadlineColumn = snapshot ? ", `request_deadline_at`" : "";
+        String deadlineParameter = snapshot ? ", ?" : "";
+        var values = new ArrayList<Object>(Arrays.asList(
                 "CF-TEST-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(),
                 memberId, storeId, schoolId, status,
                 placed ? LocalDate.ofInstant(now, businessClock.getZone()) : null,
@@ -248,7 +259,17 @@ public class TestFixtures {
                 rejectReasonCode,
                 now, new BigDecimal("0.0300"),
                 UUID.randomUUID().toString(), "0".repeat(64), now.plusSeconds(1200),
-                placed ? now : null);
+                placed ? now : null));
+        if (snapshot) {
+            values.add(now.plusSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS));
+        }
+        return insert(
+                "INSERT INTO `orders` (`order_code`, `member_id`, `store_id`, `school_id`, `status`, " +
+                        "`business_date`, `pickup_no`, `subtotal_amount`, `discount_amount`, `total_amount`, " +
+                        "`reject_reason_code`, `withdrawal_limit_agreed_at`, `commission_rate_snapshot`, " +
+                        "`idempotency_key`, `request_hash`, `expires_at`, `placed_at`" + deadlineColumn + ") " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" + deadlineParameter + ")",
+                values.toArray());
     }
 
     /** 결제 대기 만료 작업(OrderExpiryJob)을 실제로 1분씩 기다리지 않고 검증하기 위한 헬퍼. */
@@ -264,10 +285,11 @@ public class TestFixtures {
         boolean placed = !"PENDING_PAYMENT".equals(status) && !"EXPIRED".equals(status);
         String rejectReasonCode = "REJECTED".equals(status) ? "OTHER" : null;
         Instant now = businessClock.instant();
+        Instant requestDeadline = "REQUESTED".equals(status) ? now.plusSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS) : null;
         jdbc.update("UPDATE `orders` SET `status` = ?, `business_date` = ?, `pickup_no` = ?, `placed_at` = ?, " +
-                        "`reject_reason_code` = ? WHERE `id` = ?",
+                        "`reject_reason_code` = ?, `request_deadline_at` = ? WHERE `id` = ?",
                 status, placed ? LocalDate.ofInstant(now, businessClock.getZone()) : null, placed ? pickupNoSequence.getAndIncrement() : null,
-                placed ? now : null, rejectReasonCode, orderId);
+                placed ? now : null, rejectReasonCode, requestDeadline, orderId);
     }
 
     /**
@@ -290,8 +312,10 @@ public class TestFixtures {
 
     /** 목록 정렬(created_at)과 대기 순서(placed_at)를 테스트에서 명시적으로 잡는다. */
     public void setOrderTimes(long orderId, Instant createdAt, Instant placedAt) {
-        jdbc.update("UPDATE `orders` SET `created_at` = ?, `placed_at` = ? WHERE `id` = ?",
-                createdAt, placedAt, orderId);
+        Instant requestDeadline = placedAt == null ? null : placedAt.plusSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS);
+        jdbc.update("UPDATE `orders` SET `created_at` = ?, `placed_at` = ?, `request_deadline_at` = "
+                        + "CASE WHEN `status` = 'REQUESTED' OR `request_deadline_at` IS NOT NULL THEN ? ELSE NULL END WHERE `id` = ?",
+                createdAt, placedAt, requestDeadline, orderId);
     }
 
     /** 취소 · 거절 시각처럼 MS-19 · MS-23이 채울 값을 조회 테스트에서 미리 넣는다. column은 아래 둘만 허용한다. */

@@ -83,7 +83,7 @@ class OrderStaffRefundMigrationCompatibilityIntegrationTest extends AbstractInte
     }
 
     private Legacy seedLegacyData(JdbcTemplate jdbc) {
-        TestFixtures fixtures = new TestFixtures(jdbc);
+        TestFixtures fixtures = TestFixtures.beforeRequestDeadlineMigration(jdbc);
         String unique = UUID.randomUUID().toString();
         long schoolId = fixtures.createSchool("환불업그레이드-" + unique);
         long merchantId = fixtures.createMerchant(String.format("%010d", unique.hashCode() & Integer.MAX_VALUE),

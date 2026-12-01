@@ -40,8 +40,8 @@ public class PaymentCancellationService implements PaymentCancellationApi {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Cancellation requestOrderRequestTimeout(Long orderId, int amount) {
-        return requestCancellation(orderId, amount, "SYSTEM", "접수 대기 3분 초과");
+    public Cancellation requestOrderRequestTimeout(Long orderId, int amount, String reason) {
+        return requestCancellation(orderId, amount, "SYSTEM", reason);
     }
 
     @Override

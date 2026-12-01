@@ -9,13 +9,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
 @Service
 public class OrderRequestTimeoutService {
-
-    public static final String REASON = "접수 대기 3분 초과";
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
@@ -36,11 +35,18 @@ public class OrderRequestTimeoutService {
         if (order == null || !order.isRequestTimeoutDue(now)) {
             return false;
         }
+        String reason = timeoutReason(order);
         order.autoCancelRequested(now);
-        refunds.requestOrderRequestTimeout(orderId, order.getTotalAmount());
+        refunds.requestOrderRequestTimeout(orderId, order.getTotalAmount(), reason);
         orders.save(order);
         history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_AUTO_CANCELED,
-                "SYSTEM", null, REASON));
+                "SYSTEM", null, reason));
         return true;
+    }
+
+    private String timeoutReason(Order order) {
+        long seconds = Duration.between(order.getPlacedAt(), order.getRequestDeadlineAt()).toSeconds();
+        String duration = seconds % 60 == 0 ? (seconds / 60) + "분" : seconds + "초";
+        return "접수 대기 " + duration + " 초과";
     }
 }

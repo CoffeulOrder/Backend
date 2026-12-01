@@ -17,7 +17,8 @@ public enum OrderErrorCode implements ErrorCode {
     IDEMPOTENCY_CONFLICT(409, "OD010", "같은 요청 키로 다른 주문을 보낼 수 없어요."),
     MEMBER_NOT_USABLE(403, "AUTH_005", "이용할 수 없는 계정이에요."),
     ORDER_NOT_FOUND(404, "OD005", "주문을 찾을 수 없어요."),
-    INVALID_TRANSITION(409, "OD006", "지금 상태에서는 할 수 없는 요청이에요.");
+    INVALID_TRANSITION(409, "OD006", "지금 상태에서는 할 수 없는 요청이에요."),
+    REQUEST_TIMEOUT_POLICY_NOT_READY(503, "OD011", "주문 접수 설정을 확인하고 있어요.");
 
     private final int status;
     private final String code;

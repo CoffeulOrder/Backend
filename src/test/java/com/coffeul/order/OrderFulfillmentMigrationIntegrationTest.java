@@ -99,7 +99,7 @@ class OrderFulfillmentMigrationIntegrationTest extends AbstractIntegrationTest {
     }
 
     private List<Long> seedExistingV4Data(JdbcTemplate jdbc) throws Exception {
-        TestFixtures fixtures = new TestFixtures(jdbc);
+        TestFixtures fixtures = TestFixtures.beforeRequestDeadlineMigration(jdbc);
         String unique = UUID.randomUUID().toString();
         long schoolId = fixtures.createSchool("업그레이드검증-" + unique);
         long merchantId = fixtures.createMerchant(

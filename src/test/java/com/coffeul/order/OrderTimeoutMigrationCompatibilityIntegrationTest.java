@@ -16,6 +16,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 
@@ -42,7 +43,7 @@ class OrderTimeoutMigrationCompatibilityIntegrationTest extends AbstractIntegrat
                 DriverManagerDataSource source = new DriverManagerDataSource(url, "root", MYSQL.getPassword());
                 JdbcTemplate jdbc = new JdbcTemplate(source);
                 Flyway.configure().dataSource(source).locations("classpath:db/migration").target("4.1").load().migrate();
-                TestFixtures fixtures = new TestFixtures(jdbc);
+                TestFixtures fixtures = TestFixtures.beforeRequestDeadlineMigration(jdbc);
                 String unique = UUID.randomUUID().toString();
                 long schoolId = fixtures.createSchool("자동취소업그레이드-" + unique);
                 long merchantId = fixtures.createMerchant(
@@ -81,6 +82,62 @@ class OrderTimeoutMigrationCompatibilityIntegrationTest extends AbstractIntegrat
                 assertThat(jdbc.queryForObject("SELECT placed_at FROM orders WHERE id=?", Object.class, pending)).isNull();
                 assertCheckViolation(() -> jdbc.update("UPDATE orders SET status='AUTO_CANCELED',auto_canceled_at=? WHERE id=?",
                         canceledAt, pending));
+            } finally {
+                statement.executeUpdate("DROP DATABASE `" + catalog + "`");
+            }
+        }
+    }
+
+    @Test
+    void versionEightBackfillsOnlyWaitingOrdersAndPreservesLegacyFields() throws Exception {
+        String catalog = "timeout_policy_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        String originalUrl = MYSQL.getJdbcUrl();
+        String url = originalUrl.replace("/" + MYSQL.getDatabaseName() + "?", "/" + catalog + "?");
+        assertThat(url).isNotEqualTo(originalUrl);
+        try (Connection admin = DriverManager.getConnection(originalUrl, "root", MYSQL.getPassword());
+             Statement statement = admin.createStatement()) {
+            statement.executeUpdate("CREATE DATABASE `" + catalog
+                    + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+            try {
+                DriverManagerDataSource source = new DriverManagerDataSource(url, "root", MYSQL.getPassword());
+                JdbcTemplate jdbc = new JdbcTemplate(source);
+                Flyway.configure().dataSource(source).locations("classpath:db/migration").target("7").load().migrate();
+                TestFixtures fixtures = TestFixtures.beforeRequestDeadlineMigration(jdbc);
+                String unique = UUID.randomUUID().toString();
+                long schoolId = fixtures.createSchool("접수시간업그레이드-" + unique);
+                long merchantId = fixtures.createMerchant(
+                        String.format("%010d", unique.hashCode() & Integer.MAX_VALUE), new BigDecimal("0.0300"));
+                long storeId = fixtures.createStore(merchantId, schoolId, "접수시간검증매장", "OPEN");
+                long memberId = fixtures.createMember(schoolId, unique + "@test.ac.kr", "ACTIVE");
+                long waiting = fixtures.createOrder(memberId, storeId, schoolId, "REQUESTED");
+                long completed = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+                long pending = fixtures.createOrder(memberId, storeId, schoolId, "PENDING_PAYMENT");
+                Map<String, Object> waitingBefore = readLegacyOrder(jdbc, waiting);
+                Map<String, Object> completedBefore = readLegacyOrder(jdbc, completed);
+                Map<String, Object> pendingBefore = readLegacyOrder(jdbc, pending);
+                LocalDateTime placedAt = jdbc.queryForObject(
+                        "SELECT placed_at FROM orders WHERE id=?", LocalDateTime.class, waiting);
+
+                Flyway upgraded = Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                        .target("8").load();
+                upgraded.migrate();
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("8");
+                assertThat(readLegacyOrder(jdbc, waiting)).isEqualTo(waitingBefore);
+                assertThat(readLegacyOrder(jdbc, completed)).isEqualTo(completedBefore);
+                assertThat(readLegacyOrder(jdbc, pending)).isEqualTo(pendingBefore);
+                assertThat(jdbc.queryForObject("SELECT timeout_seconds FROM order_request_timeout_policy "
+                        + "WHERE policy_key='ORDER_ACCEPTANCE'", Integer.class)).isEqualTo(180);
+                assertThat(jdbc.queryForObject("SELECT request_deadline_at FROM orders WHERE id=?",
+                        LocalDateTime.class, waiting)).isEqualTo(placedAt.plusSeconds(180));
+                for (long orderId : new long[]{completed, pending}) {
+                    assertThat(jdbc.queryForObject("SELECT request_deadline_at FROM orders WHERE id=?",
+                            LocalDateTime.class, orderId)).isNull();
+                }
+                assertCheckViolation(() -> jdbc.update("UPDATE orders SET request_deadline_at=NULL WHERE id=?", waiting));
+                assertCheckViolation(() -> jdbc.update("UPDATE orders SET request_deadline_at=placed_at WHERE id=?", waiting));
+                assertCheckViolation(() -> jdbc.update("UPDATE orders SET request_deadline_at=UTC_TIMESTAMP(6) WHERE id=?", pending));
+                assertCheckViolation(() -> jdbc.update("UPDATE order_request_timeout_policy SET timeout_seconds=0 "
+                        + "WHERE policy_key='ORDER_ACCEPTANCE'"));
             } finally {
                 statement.executeUpdate("DROP DATABASE `" + catalog + "`");
             }

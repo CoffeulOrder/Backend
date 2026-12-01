@@ -12,7 +12,7 @@ public interface PaymentCancellationApi {
 
     Cancellation requestExpiredPayment(Long orderId, int amount);
 
-    Cancellation requestOrderRequestTimeout(Long orderId, int amount);
+    Cancellation requestOrderRequestTimeout(Long orderId, int amount, String reason);
 
     Cancellation requestUnplaceablePayment(Long orderId, int amount, String reason);
 

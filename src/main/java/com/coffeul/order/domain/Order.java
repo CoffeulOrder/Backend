@@ -31,8 +31,6 @@ public class Order {
     public static final String STATUS_REFUNDED = "REFUNDED";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXPIRED = "EXPIRED";
-    public static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(3);
-
     public static final String FULFILLMENT_DINE_IN = "DINE_IN";
     public static final String FULFILLMENT_TAKEOUT = "TAKEOUT";
 
@@ -93,6 +91,9 @@ public class Order {
 
     @Column(name = "placed_at")
     private Instant placedAt;
+
+    @Column(name = "request_deadline_at")
+    private Instant requestDeadlineAt;
 
     @Column(name = "accepted_at")
     private Instant acceptedAt;
@@ -313,10 +314,14 @@ public class Order {
     }
 
     /** 결제 확인 후 접수. 주문/결제/픽업번호/이력은 호출자의 한 트랜잭션에서 확정한다. */
-    public void place(Instant now, LocalDate businessDate, short pickupNo) {
+    public void place(Instant now, LocalDate businessDate, short pickupNo, Instant requestDeadlineAt) {
         requireStatus(STATUS_PENDING_PAYMENT);
+        if (requestDeadlineAt == null || !requestDeadlineAt.isAfter(now)) {
+            throw new IllegalArgumentException("수락 대기 기한은 접수 시각보다 뒤여야 한다.");
+        }
         this.status = STATUS_REQUESTED;
         this.placedAt = now;
+        this.requestDeadlineAt = requestDeadlineAt;
         this.businessDate = businessDate;
         this.pickupNo = pickupNo;
     }
@@ -336,30 +341,30 @@ public class Order {
     }
 
     public boolean isRequestTimeoutDue(Instant now) {
-        return STATUS_REQUESTED.equals(status) && placedAt != null
-                && !getRequestDeadlineAt().isAfter(now);
+        return STATUS_REQUESTED.equals(status) && requestDeadlineAt != null
+                && !requestDeadlineAt.isAfter(now);
     }
 
     public Instant getRequestDeadlineAt() {
-        return placedAt == null ? null : placedAt.plus(REQUEST_TIMEOUT);
+        return requestDeadlineAt;
     }
 
     public boolean isCustomerCancelable(Instant now) {
-        return STATUS_REQUESTED.equals(status) && !isRequestTimeoutDue(now);
+        return STATUS_REQUESTED.equals(status) && requestDeadlineAt != null && now.isBefore(requestDeadlineAt);
     }
 
     private void requireOpenRequest(Instant now) {
         requireStatus(STATUS_REQUESTED);
-        if (isRequestTimeoutDue(now)) {
-            throw new InvalidOrderTransitionException(status, getRequestDeadlineAt());
+        if (!isCustomerCancelable(now)) {
+            throw new InvalidOrderTransitionException(status, requestDeadlineAt);
         }
     }
 
-    /** 접수 후 3분 이상 수락되지 않은 주문을 고객 취소와 구분한다. */
+    /** 접수 때 저장한 기한까지 수락되지 않은 주문을 고객 취소와 구분한다. */
     public void autoCancelRequested(Instant now) {
         requireStatus(STATUS_REQUESTED);
         if (!isRequestTimeoutDue(now)) {
-            throw new IllegalArgumentException("접수 대기 3분이 지나지 않았다.");
+            throw new IllegalArgumentException("수락 대기 기한에 도달하지 않았다.");
         }
         status = STATUS_AUTO_CANCELED;
         autoCanceledAt = now;
