@@ -5,6 +5,7 @@ import com.coffeul.auth.api.StaffCredentialPort;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.response.ApiResponse;
+import com.coffeul.order.api.OrderAheadCountChangedEvent;
 import com.coffeul.order.domain.InvalidOrderTransitionException;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderRejectReason;
@@ -16,6 +17,7 @@ import com.coffeul.payment.api.PaymentErrorCode;
 import com.coffeul.store.api.StoreAccessPolicy;
 import com.coffeul.store.api.StoreErrorCode;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,16 +33,19 @@ public class OrderRejectionService {
     private final StoreAccessPolicy access;
     private final StaffCredentialPort staffAccounts;
     private final PaymentCancellationApi payments;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public OrderRejectionService(OrderRepository orders, OrderStatusHistoryRepository history,
                                  StoreAccessPolicy access, StaffCredentialPort staffAccounts,
-                                 PaymentCancellationApi payments, ObjectProvider<Clock> clocks) {
+                                 PaymentCancellationApi payments, ApplicationEventPublisher eventPublisher,
+                                 ObjectProvider<Clock> clocks) {
         this.orders = orders;
         this.history = history;
         this.access = access;
         this.staffAccounts = staffAccounts;
         this.payments = payments;
+        this.eventPublisher = eventPublisher;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
@@ -86,6 +91,8 @@ public class OrderRejectionService {
         orders.save(order);
         history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_REJECTED,
                 "STAFF", staff.id(), detail == null ? reasonCode : detail));
+        eventPublisher.publishEvent(
+                new OrderAheadCountChangedEvent(order.getId(), order.getStoreId(), order.getPlacedAt()));
         return new Result(order, refund);
     }
 

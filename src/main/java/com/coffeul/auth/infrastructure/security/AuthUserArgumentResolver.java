@@ -1,6 +1,7 @@
 package com.coffeul.auth.infrastructure.security;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.AuthenticatedAccess;
 import com.coffeul.auth.infrastructure.JwtAccessTokenService;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
@@ -13,14 +14,10 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
 /**
- * 컨트롤러 인자 {@link AuthUser}를 Authorization 헤더의 access 토큰에서 만들어 넣는다.
+ * Authorization 헤더의 access 토큰에서 컨트롤러 인자 {@link AuthUser}를 만든다.
+ * 연결을 유지하는 API에는 {@link AuthenticatedAccess}로 검증된 만료 시각까지 제공한다.
  *
- * <p>rules.py AUTH_SPEC: "컨트롤러는 auth.api.AuthUser(id, type, role, schoolId, merchantId)만 받는다 —
- * 토큰 파싱 코드를 각 모듈에 두지 않는다." 그래서 파싱은 이 클래스 하나에만 있고, member · order · store의
- * 컨트롤러는 인자에 AuthUser를 적기만 한다.
- *
- * <p>애노테이션(@LoginUser 같은 것)을 두지 않고 타입으로만 판별한다 — 스펙이 "AuthUser만 받는다"고
- * 정했으므로 다른 모듈이 추가로 알아야 할 것을 만들지 않는다.
+ * <p>헤더 파싱과 토큰 검증은 auth에 두고, 컨트롤러는 필요한 인증 인자 타입을 선언한다.
  *
  * <p>헤더가 없거나 Bearer 형식이 아니거나 토큰이 무효 · 만료면 C002(401). 계정 상태(탈퇴 · 정지) 확인은
  * 여기서 하지 않는다 — REQ-AUTH-012는 주문 생성 · 결제 승인 · 매장용 API가 각자 DB에서 확인하도록 정했고,
@@ -42,15 +39,20 @@ public class AuthUserArgumentResolver implements HandlerMethodArgumentResolver {
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
-        return AuthUser.class.equals(parameter.getParameterType());
+        Class<?> type = parameter.getParameterType();
+        return AuthUser.class.equals(type) || AuthenticatedAccess.class.equals(type);
     }
 
     @Override
-    public AuthUser resolveArgument(MethodParameter parameter,
-                                     ModelAndViewContainer mavContainer,
-                                     NativeWebRequest webRequest,
-                                     WebDataBinderFactory binderFactory) {
-        return jwtAccessTokenService.decode(bearerToken(webRequest.getHeader(HttpHeaders.AUTHORIZATION)));
+    public Object resolveArgument(MethodParameter parameter,
+                                  ModelAndViewContainer mavContainer,
+                                  NativeWebRequest webRequest,
+                                  WebDataBinderFactory binderFactory) {
+        String token = bearerToken(webRequest.getHeader(HttpHeaders.AUTHORIZATION));
+        if (AuthenticatedAccess.class.equals(parameter.getParameterType())) {
+            return jwtAccessTokenService.decodeAuthenticatedAccess(token);
+        }
+        return jwtAccessTokenService.decode(token);
     }
 
     /**

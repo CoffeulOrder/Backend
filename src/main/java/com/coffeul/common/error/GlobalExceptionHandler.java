@@ -4,6 +4,7 @@ import com.coffeul.common.response.ApiResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -30,7 +31,7 @@ public class GlobalExceptionHandler {
         ApiResponse<Object> body = ex.data() != null
                 ? ApiResponse.errorWithData(errorCode, ex.getMessage(), ex.data())
                 : ApiResponse.error(errorCode, ex.getMessage(), ex.errors());
-        return ResponseEntity.status(errorCode.status()).body(body);
+        return ResponseEntity.status(errorCode.status()).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -58,6 +59,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch() {
         return ResponseEntity.status(CommonErrorCode.VALIDATION_FAILED.status())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(CommonErrorCode.VALIDATION_FAILED));
     }
 

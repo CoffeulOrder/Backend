@@ -1,6 +1,7 @@
 package com.coffeul.auth.infrastructure;
 
 import com.coffeul.auth.api.AuthUser;
+import com.coffeul.auth.api.AuthenticatedAccess;
 import com.coffeul.auth.api.StudentTerm;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
@@ -71,8 +72,29 @@ public class JwtAccessTokenService {
 
     /** Authorization 헤더의 access 토큰을 검증하고 AuthUser로 되돌린다. 무효 · 만료면 C002(401). */
     public AuthUser decode(String token) {
+        return userFrom(verifiedClaims(token));
+    }
+
+    /** 장시간 연결을 위해 검증된 토큰에 기록된 만료 시각까지 제공한다. */
+    public AuthenticatedAccess decodeAuthenticatedAccess(String token) {
+        Claims claims = verifiedClaims(token);
+        Date expiration = claims.getExpiration();
+        if (expiration == null) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+        return new AuthenticatedAccess(userFrom(claims), expiration.toInstant());
+    }
+
+    private Claims verifiedClaims(String token) {
         try {
-            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+    }
+
+    private AuthUser userFrom(Claims claims) {
+        try {
             Long id = Long.valueOf(claims.getSubject());
             AuthUser.SubjectType type = AuthUser.SubjectType.valueOf(claims.get(CLAIM_TYPE, String.class));
             Date issuedAt = claims.getIssuedAt();

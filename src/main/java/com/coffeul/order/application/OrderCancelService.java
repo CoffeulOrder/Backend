@@ -2,6 +2,7 @@ package com.coffeul.order.application;
 
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.member.api.MemberStatusApi;
+import com.coffeul.order.api.OrderAheadCountChangedEvent;
 import com.coffeul.order.domain.InvalidOrderTransitionException;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderStatusHistory;
@@ -10,6 +11,7 @@ import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
 import com.coffeul.payment.api.PaymentCancellationApi;
 import com.coffeul.payment.api.PaymentErrorCode;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,14 +24,17 @@ public class OrderCancelService {
     private final OrderStatusHistoryRepository history;
     private final MemberStatusApi members;
     private final PaymentCancellationApi payments;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public OrderCancelService(OrderRepository orders, OrderStatusHistoryRepository history,
-                              MemberStatusApi members, PaymentCancellationApi payments, ObjectProvider<Clock> clocks) {
+                              MemberStatusApi members, PaymentCancellationApi payments,
+                              ApplicationEventPublisher eventPublisher, ObjectProvider<Clock> clocks) {
         this.orders = orders;
         this.history = history;
         this.members = members;
         this.payments = payments;
+        this.eventPublisher = eventPublisher;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
@@ -60,6 +65,8 @@ public class OrderCancelService {
         orders.save(order);
         history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_CANCELED,
                 "CUSTOMER", memberId, reason));
+        eventPublisher.publishEvent(
+                new OrderAheadCountChangedEvent(order.getId(), order.getStoreId(), order.getPlacedAt()));
         return new Result(order, cancellation);
     }
 }
