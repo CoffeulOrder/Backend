@@ -1,5 +1,6 @@
 package com.coffeul.order.presentation;
 
+import com.coffeul.auth.api.AuthenticatedAccess;
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
@@ -9,10 +10,14 @@ import com.coffeul.order.application.OrderQueryService.ListFilter;
 import com.coffeul.order.domain.Order;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -31,9 +36,11 @@ public class OrderQueryController {
     private static final int MAX_PAGE_SIZE = 50;
 
     private final OrderQueryService orderQueryService;
+    private final OrderAheadEventStream orderAheadEventStream;
 
-    public OrderQueryController(OrderQueryService orderQueryService) {
+    public OrderQueryController(OrderQueryService orderQueryService, OrderAheadEventStream orderAheadEventStream) {
         this.orderQueryService = orderQueryService;
+        this.orderAheadEventStream = orderAheadEventStream;
     }
 
     @GetMapping("/api/v1/orders")
@@ -80,8 +87,18 @@ public class OrderQueryController {
                 Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
     }
 
+    @GetMapping(value = "/api/v1/orders/{orderId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> aheadCountEvents(@Parameter(hidden = true) AuthenticatedAccess access,
+                                                       @PathVariable Long orderId) {
+        var target = orderQueryService.aheadCountTarget(customerId(access.user()), orderId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .cacheControl(CacheControl.noStore())
+                .body(orderAheadEventStream.open(target, access.expiresAt()));
+    }
+
     /**
-     * 이 두 API의 권한은 CUSTOMER다. 직원 토큰(typ=STAFF)의 sub는 staff_account.id인데, 그대로 쓰면
+     * 이 조회 API의 권한은 CUSTOMER다. 직원 토큰(typ=STAFF)의 sub는 staff_account.id인데, 그대로 쓰면
      * 같은 숫자의 member.id로 남의 주문을 읽게 된다. 그래서 주체 종류를 먼저 확인한다(MemberController와 같은 방어).
      */
     private Long customerId(AuthUser authUser) {

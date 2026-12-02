@@ -102,15 +102,22 @@ public class OrderQueryService {
                          String refundStatus, PaymentCancellationApi.RefundSummary refund) {
     }
 
+    public record AheadCountTarget(Long orderId, Long storeId, Instant placedAt, boolean waiting) {
+    }
+
+    @Transactional(readOnly = true)
+    public AheadCountTarget aheadCountTarget(Long memberId, Long orderId) {
+        Order order = findOwnOrder(memberId, orderId);
+        return new AheadCountTarget(order.getId(), order.getStoreId(), order.getPlacedAt(), hasAheadCount(order));
+    }
+
     /** MS-18. 없는 주문과 남의 주문은 구분하지 않고 같은 404(OD005)로 답한다 — 남의 주문 존재를 드러내지 않는다. */
     @Transactional(readOnly = true)
     public Detail detail(Long memberId, Long orderId) {
-        Order order = orderRepository.findById(orderId)
-                .filter(found -> found.getMemberId().equals(memberId))
-                .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+        Order order = findOwnOrder(memberId, orderId);
 
         Long aheadCount = null;
-        if (WAITING_STATUSES.contains(order.getStatus()) && order.getPlacedAt() != null) {
+        if (hasAheadCount(order)) {
             aheadCount = orderRepository.countByStoreIdAndStatusInAndPlacedAtLessThan(
                     order.getStoreId(), WAITING_STATUSES, order.getPlacedAt());
         }
@@ -119,6 +126,16 @@ public class OrderQueryService {
         var refund = cancellations.findSummary(orderId).orElse(null);
         String refundStatus = refund == null ? null : refund.status();
         return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus, refund);
+    }
+
+    private Order findOwnOrder(Long memberId, Long orderId) {
+        return orderRepository.findById(orderId)
+                .filter(order -> order.getMemberId().equals(memberId))
+                .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+    }
+
+    private boolean hasAheadCount(Order order) {
+        return WAITING_STATUSES.contains(order.getStatus()) && order.getPlacedAt() != null;
     }
 
     private String storeNameOf(Long storeId) {
