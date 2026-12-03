@@ -9,6 +9,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.DynamicUpdate;
 
+import java.time.Instant;
+
 /** schema.sql `store` 테이블 매핑. */
 @Entity
 @Table(name = "store")
@@ -44,6 +46,9 @@ public class Store {
     @Column(name = "pickup_hold_minutes", nullable = false)
     private int pickupHoldMinutes = PickupHoldPolicy.DEFAULT_MINUTES;
 
+    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    private Instant createdAt;
+
     protected Store() {
     }
 
@@ -77,6 +82,10 @@ public class Store {
 
     public int getPickupHoldMinutes() {
         return pickupHoldMinutes;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 
     public void changePickupHoldMinutes(int minutes) {
