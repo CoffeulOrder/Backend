@@ -384,7 +384,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     void adminWebCancellationReservesOneRefundDuringConcurrentRequestsAndPendingPg() throws Exception {
         PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(60));
         String admin = adminAuthorization();
-        var results = runConcurrently(List.of(
+        List<MvcResult> results = runConcurrently(List.of(
                 () -> adminCancel(order.id(), newKey(), REASON, admin).andReturn(),
                 () -> adminCancel(order.id(), newKey(), REASON, owner).andReturn()));
         assertThat(results.stream().map(result -> result.getResponse().getStatus()).toList())
