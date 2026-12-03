@@ -21,7 +21,7 @@
 
 ## 매장 공용 PIN 연동
 
-- 직원 Bearer와 `X-Store-Pin-Proof` 헤더를 함께 보낸다. 증명은 매장 공용 PIN을 확인한 뒤 발급받는다.
+- 직원 Bearer로 `POST /api/v1/staff/stores/{storeId}/pin/proofs`에 PIN과 `scope: SALES`를 보내 증명을 발급받는다. 매출 조회에는 같은 계정의 Bearer와 `X-Store-Pin-Proof` 헤더를 함께 보낸다.
 - 매출 API는 현재 계정과 매장 권한을 먼저 확인한 뒤 `StorePinVerificationPort.requireProof`에 같은 계정·매장과 `SALES` 범위를 전달한다. 검증 구현은 발급 대상, 매장, 기능 범위, 만료와 PIN 초기화 이후의 폐기 여부를 확인한다.
 - 증명 누락·불일치·만료는 `403/PIN001`이다. 검증 구현이 아직 연결되지 않았으면 `503/PIN002`로 종료한다. 두 경우 모두 매출을 조회하지 않는다. 성공 응답은 `Cache-Control: no-store`를 사용한다.
-- 실제 PIN 발급·검증 서비스 연결이 남았다. 회귀 시험은 검증 구현 부재와 모의 검증 성공·실패를 확인한다.
+- 공용 PIN 구현은 PR #41에 있다. MySQL 통합 테스트는 실제 증명을 발급받아 매출을 조회하고, 누락·잘못된 증명·메뉴 편집용 증명·PIN 재설정 전 증명으로는 매출을 조회할 수 없는지 확인한다.

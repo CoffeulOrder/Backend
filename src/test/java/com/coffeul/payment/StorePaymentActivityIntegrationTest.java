@@ -10,6 +10,7 @@ import com.coffeul.payment.api.StoreSalesReadApi.MenuSales;
 import com.coffeul.payment.api.StoreSalesReadApi;
 import com.coffeul.store.api.StorePinErrorCode;
 import com.coffeul.store.api.StorePinVerificationPort;
+import com.coffeul.store.application.StorePinService;
 import com.coffeul.payment.infrastructure.StorePaymentActivityRepository;
 import com.coffeul.payment.infrastructure.StorePaymentActivityRepository.DailyActivity;
 import com.coffeul.support.TestFixtures;
@@ -52,7 +53,7 @@ class StorePaymentActivityIntegrationTest extends AbstractIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mvc;
     @Autowired private JwtAccessTokenService tokens;
-    @MockitoBean private StorePinVerificationPort pin;
+    @MockitoBean private StorePinService pin;
     @MockitoSpyBean private StoreSalesReadApi salesReads;
     private TestFixtures fixtures;
     private long memberId;
