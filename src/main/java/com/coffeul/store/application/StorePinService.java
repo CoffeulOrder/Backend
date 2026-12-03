@@ -12,6 +12,7 @@ import com.coffeul.store.application.StorePinProofCodec.Proof;
 import com.coffeul.store.domain.StorePin;
 import com.coffeul.store.infrastructure.StorePinRepository;
 import com.coffeul.store.infrastructure.StoreRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -48,7 +49,7 @@ public class StorePinService implements StorePinVerificationPort {
 
     public StorePinService(StoreRepository stores, StorePinRepository pins, StaffCredentialPort staffAccounts,
                            StoreAccessPolicy access, PasswordEncoder passwordEncoder, StorePinProofCodec codec,
-                           Clock clock,
+                           ObjectProvider<Clock> clocks,
                            @Value("${coffeul.store.pin.proof-ttl-minutes:10}") long proofTtlMinutes,
                            @Value("${coffeul.store.pin.min-length:4}") int minLength,
                            @Value("${coffeul.store.pin.max-length:6}") int maxLength) {
@@ -61,7 +62,8 @@ public class StorePinService implements StorePinVerificationPort {
         this.access = access;
         this.passwordEncoder = passwordEncoder;
         this.codec = codec;
-        this.clock = clock;
+        // 운영에는 Clock 빈이 없다. 시각을 고정하는 테스트만 빈을 넣는다.
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.proofTtl = Duration.ofMinutes(proofTtlMinutes);
         this.pinFormat = Pattern.compile("\\d{" + minLength + "," + maxLength + "}");
         this.pinFormatMessage = minLength == maxLength
