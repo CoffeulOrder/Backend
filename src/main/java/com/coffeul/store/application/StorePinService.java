@@ -136,10 +136,9 @@ public class StorePinService implements StorePinVerificationPort {
         if (!sameTarget || !decoded.expiresAt().isAfter(clock.instant())) {
             throw new BusinessException(StorePinErrorCode.INVALID_PROOF);
         }
-        int currentVersion = pins.findById(storeId).map(StorePin::getPinVersion).orElse(0);
-        if (currentVersion != decoded.pinVersion()) {
-            throw new BusinessException(StorePinErrorCode.INVALID_PROOF);
-        }
+        // PIN이 없는 매장은 어떤 버전의 증명도 통과시키지 않는다.
+        pins.findById(storeId).filter(pin -> pin.getPinVersion() == decoded.pinVersion())
+                .orElseThrow(() -> new BusinessException(StorePinErrorCode.INVALID_PROOF));
     }
 
     private void requireStaff(AuthUser actor, boolean ownerOnly) {
