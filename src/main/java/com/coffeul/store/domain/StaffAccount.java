@@ -113,6 +113,8 @@ public class StaffAccount {
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.passwordTemporary = false;
+        this.failedLoginCount = 0;
+        this.lockedUntil = null;
     }
 
     public void recordLoginFailure(Instant lockedUntil) {

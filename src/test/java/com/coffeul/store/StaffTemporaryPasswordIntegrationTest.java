@@ -30,6 +30,7 @@ class StaffTemporaryPasswordIntegrationTest extends AbstractIntegrationTest {
 
     private static final String LOGIN = "/api/v1/auth/staff/login";
     private static final String REFRESH = "/api/v1/auth/refresh";
+    private static final String LOGOUT = "/api/v1/auth/logout";
     private static final String CHANGE = "/api/v1/staff/me/password";
     private static final String RESET = "/api/v1/staff/accounts/{id}/temporary-password";
     private static final String ORIGINAL = "StrongTest123!";
@@ -101,15 +102,20 @@ class StaffTemporaryPasswordIntegrationTest extends AbstractIntegrationTest {
         String temporaryRefresh = temporarySession.path("refreshToken").asText();
         String temporaryAccess = "Bearer " + temporarySession.path("accessToken").asText();
 
-        JsonNode changed = data(change(temporaryAccess, temporary, "NewPass2026")
+        change(temporaryAccess, temporary, "NewPass2026")
+                .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.data.temporaryPassword").value(false))
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty()));
+                .andExpect(jsonPath("$.data").doesNotExist());
         assertThat(flag(staffId)).isFalse();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM refresh_token
+                WHERE subject_type = 'STAFF' AND subject_id = ? AND revoked_at IS NULL
+                """, Integer.class, staffId)).isZero();
 
-        // 바꾸기 전 세션은 끊기고, 응답으로 받은 새 토큰은 통한다.
         refresh(temporaryRefresh).andExpect(status().isUnauthorized());
-        refresh(changed.path("refreshToken").asText()).andExpect(status().isOk());
+        mvc.perform(post(LOGOUT).header("Authorization", temporaryAccess).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("refreshToken", temporaryRefresh))))
+                .andExpect(status().isOk());
         login(staffLogin, temporary).andExpect(status().isUnauthorized());
         login(staffLogin, "NewPass2026").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.staff.temporaryPassword").value(false));
@@ -161,6 +167,29 @@ class StaffTemporaryPasswordIntegrationTest extends AbstractIntegrationTest {
     void 정지된_계정의_토큰으로는_바꿀_수_없다() throws Exception {
         jdbc.update("UPDATE staff_account SET status = 'INACTIVE' WHERE id = ?", staffId);
         change(staff, ORIGINAL, "NewPass2026").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 로그인과_비밀번호_변경은_같은_재시도_대기를_적용한다() throws Exception {
+        for (int attempt = 0; attempt < 4; attempt++) {
+            login(staffLogin, "wrong-password-1").andExpect(status().isUnauthorized());
+        }
+
+        change(staff, "wrong-password-1", "NewPass2026").andExpect(status().isLocked())
+                .andExpect(jsonPath("$.code").value("STF005"))
+                .andExpect(jsonPath("$.data.retryAfterSeconds").isNumber());
+        change(staff, ORIGINAL, "NewPass2026").andExpect(status().isLocked())
+                .andExpect(jsonPath("$.code").value("STF005"));
+        login(staffLogin, ORIGINAL).andExpect(status().isLocked())
+                .andExpect(jsonPath("$.code").value("AUTH_002"));
+        assertThat(jdbc.queryForObject("SELECT failed_login_count FROM staff_account WHERE id = ?",
+                Integer.class, staffId)).isEqualTo(5);
+
+        jdbc.update("UPDATE staff_account SET locked_until = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE id = ?", staffId);
+        change(staff, ORIGINAL, "NewPass2026").andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT failed_login_count FROM staff_account WHERE id = ?",
+                Integer.class, staffId)).isZero();
+        login(staffLogin, "NewPass2026").andExpect(status().isOk());
     }
 
     private ResultActions login(String loginId, String password) throws Exception {

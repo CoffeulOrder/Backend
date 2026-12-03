@@ -21,8 +21,7 @@ final class StaffPasswordRules {
     }
 
     static boolean isValid(String password) {
-        if (password == null || password.length() < MIN_LENGTH
-                || password.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
+        if (!fitsBcrypt(password) || password.length() < MIN_LENGTH) {
             return false;
         }
         boolean hasLetter = false;
@@ -36,6 +35,10 @@ final class StaffPasswordRules {
             }
         }
         return hasLetter && hasDigit;
+    }
+
+    static boolean fitsBcrypt(String password) {
+        return password != null && password.getBytes(StandardCharsets.UTF_8).length <= MAX_BYTES;
     }
 
     /** 규칙을 만족하는 무작위 임시 비밀번호. 영문과 숫자가 반드시 하나씩은 들어간다. */

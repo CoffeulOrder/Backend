@@ -3,6 +3,7 @@ package com.coffeul.store.presentation;
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.common.response.ApiResponse;
 import com.coffeul.store.application.StaffPasswordService;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.CacheControl;
@@ -27,18 +28,15 @@ public class StaffPasswordController {
     public record ChangeRequest(@NotBlank String currentPassword, @NotBlank String newPassword) {
     }
 
-    public record ChangeResponse(String accessToken, String refreshToken, long expiresIn, boolean temporaryPassword) {
-    }
-
     public record TemporaryPasswordResponse(Long staffAccountId, String loginId, String password) {
     }
 
     @PostMapping("/me/password")
-    public ResponseEntity<ApiResponse<ChangeResponse>> change(AuthUser staff, @RequestBody @Valid ChangeRequest request) {
-        var tokens = passwords.change(staff, request.currentPassword(), request.newPassword());
+    public ResponseEntity<ApiResponse<Void>> change(
+            @Parameter(hidden = true) AuthUser staff, @RequestBody @Valid ChangeRequest request) {
+        passwords.change(staff, request.currentPassword(), request.newPassword());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success("비밀번호를 바꿨어요.",
-                        new ChangeResponse(tokens.accessToken(), tokens.refreshToken(), tokens.expiresIn(), false)));
+                .body(ApiResponse.success("비밀번호를 바꿨어요."));
     }
 
     @PostMapping("/accounts/{staffAccountId}/temporary-password")
