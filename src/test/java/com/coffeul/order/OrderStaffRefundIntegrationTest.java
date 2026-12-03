@@ -380,6 +380,28 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         adminCancel(inside.id(), newKey(), REASON, admin).andExpect(status().isAccepted());
     }
 
+    @Test
+    void adminWebCancellationReservesOneRefundDuringConcurrentRequestsAndPendingPg() throws Exception {
+        PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(60));
+        String admin = adminAuthorization();
+        var results = runConcurrently(List.of(
+                () -> adminCancel(order.id(), newKey(), REASON, admin).andReturn(),
+                () -> adminCancel(order.id(), newKey(), REASON, owner).andReturn()));
+        assertThat(results.stream().map(result -> result.getResponse().getStatus()).toList())
+                .containsExactlyInAnyOrder(202, 409);
+        assertThat(refundCount(order.id())).isEqualTo(1);
+
+        when(client.cancelAmount(any(), anyString(), anyInt(), anyInt())).thenReturn(false).thenReturn(true);
+        assertThat(processor.processBatch()).isEqualTo(1);
+        assertThat(orderStatus(order.id())).isEqualTo("COMPLETED");
+        assertThat(latestRefundStatus(order.id())).isEqualTo("REQUESTED");
+        assertThat(refundCount(order.id())).isEqualTo(1);
+        makeRefundDue(order.id());
+        assertThat(processor.processBatch()).isEqualTo(1);
+        assertThat(orderStatus(order.id())).isEqualTo("REFUNDED");
+        assertThat(latestRefundStatus(order.id())).isEqualTo("SUCCEEDED");
+    }
+
     private String adminAuthorization() {
         long id = fixtures.createStaffAccount(null, "ADMIN", "admin-cancel-" + UUID.randomUUID(),
                 "testPassword123!", "운영자", "ACTIVE");
