@@ -72,7 +72,7 @@ class StorePinIntegrationTest extends AbstractIntegrationTest {
         long staffId = fixtures.createStaffAccount(merchantId, "STAFF", "staff-" + key, "StrongTest123!", "테스트", "ACTIVE");
         long unassignedId = fixtures.createStaffAccount(merchantId, "STAFF", "free-" + key, "StrongTest123!", "테스트", "ACTIVE");
         long otherId = fixtures.createStaffAccount(otherMerchantId, "OWNER", "other-" + key, "StrongTest123!", "테스트", "ACTIVE");
-        long suspendedId = fixtures.createStaffAccount(merchantId, "OWNER", "stop-" + key, "StrongTest123!", "테스트", "SUSPENDED");
+        long suspendedId = fixtures.createStaffAccount(merchantId, "OWNER", "stop-" + key, "StrongTest123!", "테스트", "INACTIVE");
         long memberId = fixtures.createMember(schoolId, key + "@test.ac.kr", "ACTIVE");
         fixtures.createStaffStore(staffId, storeId);
         ownerUser = new AuthUser(ownerId, AuthUser.SubjectType.STAFF, AuthUser.Role.OWNER, null, merchantId);
