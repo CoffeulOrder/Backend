@@ -159,7 +159,7 @@ class StaffTemporaryPasswordIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void 정지된_계정의_토큰으로는_바꿀_수_없다() throws Exception {
-        jdbc.update("UPDATE staff_account SET status = 'SUSPENDED' WHERE id = ?", staffId);
+        jdbc.update("UPDATE staff_account SET status = 'INACTIVE' WHERE id = ?", staffId);
         change(staff, ORIGINAL, "NewPass2026").andExpect(status().isUnauthorized());
     }
 
