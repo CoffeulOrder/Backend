@@ -30,6 +30,9 @@ public class StaffAccount {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(name = "password_temporary", nullable = false)
+    private boolean passwordTemporary;
+
     @Column(name = "name", nullable = false, length = 50)
     private String name;
 
@@ -68,6 +71,10 @@ public class StaffAccount {
         return passwordHash;
     }
 
+    public boolean isPasswordTemporary() {
+        return passwordTemporary;
+    }
+
     public String getName() {
         return name;
     }
@@ -92,6 +99,22 @@ public class StaffAccount {
         this.failedLoginCount = 0;
         this.lockedUntil = null;
         this.lastLoginAt = now;
+    }
+
+    /** B10: 사장님이 초기화한 임시 비밀번호. 로그인 대기도 같이 풀어 바로 로그인할 수 있게 한다. */
+    public void issueTemporaryPassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.passwordTemporary = true;
+        this.failedLoginCount = 0;
+        this.lockedUntil = null;
+    }
+
+    /** B10: 본인이 직접 바꾼 비밀번호. 임시 표시를 지운다. */
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.passwordTemporary = false;
+        this.failedLoginCount = 0;
+        this.lockedUntil = null;
     }
 
     public void recordLoginFailure(Instant lockedUntil) {

@@ -6,7 +6,8 @@ import java.util.List;
 public record StaffLoginResponse(String accessToken, String refreshToken, long expiresIn,
                                   StaffSummary staff, List<StoreSummary> stores) {
 
-    public record StaffSummary(Long staffId, String name, String role) {
+    /** temporaryPassword가 true면 앱은 비밀번호 변경 화면부터 보여준다 (B10). */
+    public record StaffSummary(Long staffId, String name, String role, boolean temporaryPassword) {
     }
 
     public record StoreSummary(Long storeId, String name, String status) {
