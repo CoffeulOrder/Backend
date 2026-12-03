@@ -83,6 +83,7 @@ public class StaffCredentialPortImpl implements StaffCredentialPort {
 
     private StaffCredential toCredential(StaffAccount staff) {
         return new StaffCredential(staff.getId(), staff.getRole(), staff.getMerchantId(), staff.getName(),
-                staff.getPasswordHash(), staff.isActive(), staff.getFailedLoginCount(), staff.getLockedUntil());
+                staff.getPasswordHash(), staff.isActive(), staff.getFailedLoginCount(), staff.getLockedUntil(),
+                staff.isPasswordTemporary());
     }
 }

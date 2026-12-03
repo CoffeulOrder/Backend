@@ -41,7 +41,7 @@ public class StaffLoginService {
     }
 
     public record Result(TokenIssuer.TokenPair tokens, Long staffId, String name, String role,
-                          List<StaffStoreSummary> stores) {
+                          boolean temporaryPassword, List<StaffStoreSummary> stores) {
     }
 
     // BusinessException은 실패 횟수를 이미 기록한 뒤에 던지는 정상 흐름이라 롤백 대상에서 뺀다 —
@@ -70,7 +70,8 @@ public class StaffLoginService {
                 AuthUser.Role.valueOf(credential.role()), null, credential.merchantId());
         TokenIssuer.TokenPair tokens = tokenIssuer.issue(authUser);
         List<StaffStoreSummary> stores = staffCredentialPort.findAccessibleStores(credential.staffId());
-        return new Result(tokens, credential.staffId(), credential.name(), credential.role(), stores);
+        return new Result(tokens, credential.staffId(), credential.name(), credential.role(),
+                credential.passwordTemporary(), stores);
     }
 
     private void recordFailure(StaffCredential credential, Instant now) {

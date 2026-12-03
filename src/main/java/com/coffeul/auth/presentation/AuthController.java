@@ -59,7 +59,8 @@ public class AuthController {
                 .collect(Collectors.toList());
         StaffLoginResponse body = new StaffLoginResponse(
                 result.tokens().accessToken(), result.tokens().refreshToken(), result.tokens().expiresIn(),
-                new StaffLoginResponse.StaffSummary(result.staffId(), result.name(), result.role()), stores);
+                new StaffLoginResponse.StaffSummary(result.staffId(), result.name(), result.role(),
+                        result.temporaryPassword()), stores);
         return ResponseEntity.ok(ApiResponse.success("로그인했어요.", body));
     }
 

@@ -33,4 +33,14 @@ public class RefreshTokenRevokerImpl implements RefreshTokenRevoker {
         alive.forEach(token -> token.invalidate(now));
         return alive.size();
     }
+
+    @Override
+    @Transactional
+    public int revokeAllForStaff(Long staffId) {
+        Instant now = Instant.now();
+        List<RefreshToken> alive =
+                refreshTokenRepository.findUnexpiredSubjectForUpdate("STAFF", staffId, now);
+        alive.forEach(token -> token.invalidate(now));
+        return alive.size();
+    }
 }
