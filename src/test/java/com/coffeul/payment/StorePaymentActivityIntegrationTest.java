@@ -1,6 +1,11 @@
 package com.coffeul.payment;
 
 import com.coffeul.AbstractIntegrationTest;
+import com.coffeul.auth.api.AuthUser;
+import com.coffeul.common.error.BusinessException;
+import com.coffeul.order.application.OrderStaffSalesService;
+import com.coffeul.order.application.OrderStaffSalesService.Period;
+import com.coffeul.payment.api.StoreSalesReadApi.MenuSales;
 import com.coffeul.payment.infrastructure.StorePaymentActivityRepository;
 import com.coffeul.payment.infrastructure.StorePaymentActivityRepository.DailyActivity;
 import com.coffeul.support.TestFixtures;
@@ -17,6 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StorePaymentActivityIntegrationTest extends AbstractIntegrationTest {
     private static final ZoneOffset KST = ZoneOffset.ofHours(9);
@@ -24,6 +30,7 @@ class StorePaymentActivityIntegrationTest extends AbstractIntegrationTest {
     private static final LocalDateTime KST_DAY_START_UTC = DAY.atStartOfDay().minusHours(9);
 
     @Autowired private StorePaymentActivityRepository activity;
+    @Autowired private OrderStaffSalesService sales;
     @Autowired private JdbcTemplate jdbc;
     private TestFixtures fixtures;
     private long memberId;
@@ -120,6 +127,100 @@ class StorePaymentActivityIntegrationTest extends AbstractIntegrationTest {
         assertThat(activity.findByDay(storeId, DAY, DAY.plusDays(1), KST)).isEmpty();
         assertThatIllegalArgumentException().isThrownBy(() -> activity.findByDay(storeId, DAY, DAY, KST));
         assertThatIllegalArgumentException().isThrownBy(() -> activity.findByDay(storeId, DAY.plusDays(1), DAY, KST));
+    }
+
+    @Test
+    void creditsCrossMidnightApprovalAndLaterPartialRefundsToTheOriginalApprovalDay() {
+        setStoreCreatedAt();
+        var approvedDay = LocalDate.of(2026, 1, 9);
+        var midnight = approvedDay.atStartOfDay().minusHours(9);
+        long paid = order(storeId, "COMPLETED");
+        jdbc.update("UPDATE orders SET status='UNCLAIMED', unclaimed_at=? WHERE id=?", midnight.plusHours(1), paid);
+        long paymentId = payment(paid, storeId, fakePgId, "FAKE", "APPROVED", 10_000, midnight);
+        jdbc.update("UPDATE payment SET created_at=? WHERE id=?", midnight.minusMinutes(1), paymentId);
+        refund(paymentId, 1000, "SUCCEEDED", midnight.plusDays(1));
+        refund(paymentId, 2000, "SUCCEEDED", midnight.plusDays(2));
+        refund(paymentId, 1500, "FAILED", midnight.plusDays(2));
+        long unplaced = payment(order(storeId, "EXPIRED"), storeId, fakePgId, "FAKE", "CANCELED", 6000, midnight);
+        refund(unplaced, 6000, "SUCCEEDED", midnight.plusDays(1));
+
+        var report = sales.read(owner(), storeId, Period.DAY, approvedDay);
+        assertThat(report.totals()).isEqualTo(new OrderStaffSalesService.Totals(10_000, 3000, 7000, 1, 1, 2));
+        assertThat(report.days()).hasSize(1);
+        assertThat(report.days().getFirst().hours()).singleElement()
+                .satisfies(hour -> assertThat(hour.hour()).isZero());
+        assertThat(sales.read(owner(), storeId, Period.DAY, approvedDay.minusDays(1)).totals().netAmount()).isZero();
+        assertThat(sales.read(owner(), storeId, Period.DAY, approvedDay.plusDays(1)).totals().refundedAmount()).isZero();
+    }
+
+    @Test
+    void returnsMondayThroughSundayAndCalendarMonthFromTheStoresEarliestAvailableMonday() {
+        setStoreCreatedAt();
+        var anchor = LocalDate.of(2026, 1, 8);
+        var monday = LocalDate.of(2026, 1, 5);
+        var sunday = monday.plusDays(6);
+        var weekly = sales.read(owner(), storeId, Period.WEEK, anchor);
+        assertThat(weekly.firstAvailableDate()).isEqualTo(monday);
+        assertThat(weekly.fromInclusive()).isEqualTo(monday);
+        assertThat(weekly.toExclusive()).isEqualTo(sunday.plusDays(1));
+        assertThat(weekly.days()).extracting(OrderStaffSalesService.Day::date)
+                .containsExactlyElementsOf(monday.datesUntil(sunday.plusDays(1)).toList());
+        assertThat(weekly.days()).allSatisfy(day -> assertThat(day.totals().netAmount()).isZero());
+        var monthly = sales.read(owner(), storeId, Period.MONTH, anchor);
+        assertThat(monthly.fromInclusive()).isEqualTo(monday);
+        assertThat(monthly.toExclusive()).isEqualTo(LocalDate.of(2026, 2, 1));
+        assertThat(monthly.days()).hasSize(27);
+        assertThatThrownBy(() -> sales.read(owner(), storeId, Period.DAY, monday.minusDays(1)))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> sales.read(owner(), storeId, Period.MONTH, anchor.minusMonths(1)))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void ranksGrossQuantityBeforeRefundsAndUsesTheLatestHistoricalNameForEachMenu() {
+        setStoreCreatedAt();
+        LocalDate january = LocalDate.of(2026, 1, 9);
+        LocalDateTime midnight = january.atStartOfDay().minusHours(9);
+        long first = order(storeId, "COMPLETED");
+        long second = order(storeId, "COMPLETED");
+        long firstPayment = payment(first, storeId, fakePgId, "FAKE", "CANCELED", 2500, midnight);
+        payment(second, storeId, fakePgId, "FAKE", "APPROVED", 4000, midnight.plusHours(1));
+        refund(firstPayment, 2500, "SUCCEEDED", midnight.plusDays(1));
+        long renamedMenu = fixtures.createMenuItem(storeId, "현재 메뉴명", 1000, false);
+        long otherMenu = fixtures.createMenuItem(storeId, "다른 메뉴", 500, false);
+        fixtures.createOrderLine(first, renamedMenu, "이전 이름", 1000, 2);
+        fixtures.createOrderLine(second, renamedMenu, "당시 새 이름", 1000, 2);
+        fixtures.createOrderLine(second, otherMenu, "다른 이름", 500, 3);
+
+        assertThat(sales.read(owner(), storeId, Period.DAY, january).topMenus()).containsExactly(
+                new MenuSales(renamedMenu, "당시 새 이름", 4, 4000),
+                new MenuSales(otherMenu, "다른 이름", 3, 1500));
+    }
+
+    @Test
+    void validatesLiveRoleAndAssignedStoreBeforeReadingSales() {
+        setStoreCreatedAt();
+        long staffId = fixtures.createStaffAccount(merchantId, "STAFF", "sales-" + UUID.randomUUID(),
+                "test-password", "테스트 직원", "ACTIVE");
+        AuthUser staff = new AuthUser(staffId, AuthUser.SubjectType.STAFF, AuthUser.Role.STAFF, null, merchantId);
+        var date = LocalDate.of(2026, 1, 8);
+        assertThatThrownBy(() -> sales.read(staff, storeId, Period.DAY, date))
+                .isInstanceOf(BusinessException.class);
+        fixtures.createStaffStore(staffId, storeId);
+        assertThat(sales.read(staff, storeId, Period.DAY, date).days()).hasSize(1);
+        jdbc.update("UPDATE staff_account SET status='INACTIVE' WHERE id=?", staffId);
+        assertThatThrownBy(() -> sales.read(staff, storeId, Period.DAY, date))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    private void setStoreCreatedAt() {
+        jdbc.update("UPDATE store SET created_at=? WHERE id=?", LocalDateTime.of(2026, 1, 7, 18, 0), storeId);
+    }
+
+    private AuthUser owner() {
+        long id = fixtures.createStaffAccount(merchantId, "OWNER", "sales-" + UUID.randomUUID(),
+                "test-password", "테스트 사장님", "ACTIVE");
+        return new AuthUser(id, AuthUser.SubjectType.STAFF, AuthUser.Role.OWNER, null, merchantId);
     }
 
     private long createPg(String provider) {

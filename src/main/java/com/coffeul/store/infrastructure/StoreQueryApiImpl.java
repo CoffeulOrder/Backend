@@ -26,7 +26,7 @@ public class StoreQueryApiImpl implements StoreQueryApi {
             BigDecimal commissionRate = merchantRepository.findById(s.getMerchantId())
                     .map(Merchant::getCommissionRate)
                     .orElse(BigDecimal.ZERO);
-            return new StoreView(s.getId(), s.getName(), s.getStatus(), s.getSchoolId(), commissionRate);
+            return new StoreView(s.getId(), s.getName(), s.getStatus(), s.getSchoolId(), commissionRate, s.getCreatedAt());
         });
     }
 }
