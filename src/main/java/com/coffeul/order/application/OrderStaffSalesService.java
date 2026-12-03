@@ -7,7 +7,10 @@ import com.coffeul.payment.api.StoreSalesReadApi;
 import com.coffeul.payment.api.StoreSalesReadApi.HourlySales;
 import com.coffeul.payment.api.StoreSalesReadApi.MenuSales;
 import com.coffeul.store.api.StoreErrorCode;
+import com.coffeul.store.api.StorePinErrorCode;
+import com.coffeul.store.api.StorePinVerificationPort;
 import com.coffeul.store.api.StoreQueryApi;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,7 +21,7 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** 사장님 앱용 내부 매출 조회. 공개 경로에는 매장 PIN 확인을 연결한다. */
+/** 현재 매장 권한과 매장 PIN 증명을 확인한 뒤 매출을 집계한다. */
 @Service
 public class OrderStaffSalesService {
     private static final ZoneOffset KST = ZoneOffset.ofHours(9);
@@ -26,11 +29,14 @@ public class OrderStaffSalesService {
     private final OrderStaffReadAccess access;
     private final StoreQueryApi stores;
     private final StoreSalesReadApi payments;
+    private final ObjectProvider<StorePinVerificationPort> pinVerification;
 
-    public OrderStaffSalesService(OrderStaffReadAccess access, StoreQueryApi stores, StoreSalesReadApi payments) {
+    public OrderStaffSalesService(OrderStaffReadAccess access, StoreQueryApi stores, StoreSalesReadApi payments,
+                                  ObjectProvider<StorePinVerificationPort> pinVerification) {
         this.access = access;
         this.stores = stores;
         this.payments = payments;
+        this.pinVerification = pinVerification;
     }
 
     public enum Period { DAY, WEEK, MONTH }
@@ -60,10 +66,14 @@ public class OrderStaffSalesService {
                          Totals totals, List<Day> days, List<MenuSales> topMenus) { }
 
     @Transactional(readOnly = true)
-    public Report read(AuthUser staff, Long storeId, Period period, LocalDate date) {
+    public Report read(AuthUser staff, Long storeId, Period period, LocalDate date, String pinProof) {
         access.requireActiveStaff(staff);
         var store = stores.findById(storeId).orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
         access.checkStore(staff, storeId);
+        requireSalesPin(staff, storeId, pinProof);
+        if (period == null || date == null) {
+            throw new BusinessException(CommonErrorCode.VALIDATION_FAILED, "조회 기간과 기준 날짜를 보내주세요.");
+        }
         var firstAvailableDate = monday(LocalDate.ofInstant(store.createdAt(), KST));
         var start = switch (period) {
             case DAY -> date;
@@ -86,6 +96,17 @@ public class OrderStaffSalesService {
             return new Day(day, Totals.from(hours), hours);
         }).toList();
         return new Report(firstAvailableDate, from, end, Totals.from(data.hours()), days, data.topMenus());
+    }
+
+    private void requireSalesPin(AuthUser staff, Long storeId, String proof) {
+        if (proof == null || proof.isBlank()) {
+            throw new BusinessException(StorePinErrorCode.INVALID_PROOF);
+        }
+        var verifier = pinVerification.getIfAvailable();
+        if (verifier == null) {
+            throw new BusinessException(StorePinErrorCode.VERIFICATION_UNAVAILABLE);
+        }
+        verifier.requireProof(staff, storeId, StorePinVerificationPort.Scope.SALES, proof);
     }
 
     private LocalDate monday(LocalDate date) {
