@@ -313,6 +313,91 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    void adminWebCancellationRefundsTheRemainingBalanceAfterPgConfirmationAndReplays() throws Exception {
+        PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(60));
+        String key = newKey();
+        String admin = adminAuthorization();
+        when(client.cancelAmount(any(), anyString(), anyInt(), anyInt())).thenReturn(true);
+        request(order.id(), key, 3000, REASON, MEMO, staff).andExpect(status().isAccepted());
+        assertThat(processor.processBatch()).isEqualTo(1);
+        mvc.perform(get(adminCancelPath(order.id())).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.remainingAmount").value(7000));
+        inspect(order.id(), admin).andExpect(status().isForbidden());
+
+        long refundId = data(adminCancel(order.id(), key, REASON, admin).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.amount").value(7000))
+                .andExpect(jsonPath("$.data.refundStatus").value("REQUESTED"))).path("refundId").asLong();
+        assertThat(orderStatus(order.id())).isEqualTo("PARTIALLY_REFUNDED");
+        adminCancel(order.id(), key, REASON, admin).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.refundId").value(refundId));
+        adminCancel(order.id(), key, "변경된 사유", admin)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY018"));
+        adminCancel(order.id(), newKey(), REASON, owner)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY016"));
+
+        assertThat(processor.processBatch()).isEqualTo(1);
+        assertThat(orderStatus(order.id())).isEqualTo("REFUNDED");
+        adminCancel(order.id(), key, REASON, admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refundStatus").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data.refundId").value(refundId))
+                .andExpect(jsonPath("$.data.amount").value(7000));
+        assertThat(refundCount(order.id())).isEqualTo(2);
+        verify(client, times(1)).cancelAmount(any(), anyString(), eq(7000), eq(7000));
+    }
+
+    @Test
+    void adminWebCancellationAcceptsStoreOwnerAndAssignedStaffAndChecksScope() throws Exception {
+        PaidOrder assigned = refundableOrder("UNCLAIMED");
+        PaidOrder other = paidOrder("COMPLETED", NOW.minusSeconds(60), otherStoreId);
+        adminCancel(assigned.id(), newKey(), REASON, customer).andExpect(status().isForbidden());
+        adminCancel(other.id(), newKey(), REASON, staff)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH_004"));
+        adminCancel(other.id(), newKey(), REASON, owner).andExpect(status().isAccepted());
+        adminCancel(assigned.id(), newKey(), REASON, staff).andExpect(status().isAccepted());
+        verifyNoInteractions(client);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REQUESTED", "ACCEPTED", "MAKING", "READY"})
+    void adminWebCancellationUsesTheSameEligibleStatesAsTheStaffApp(String state) throws Exception {
+        PaidOrder order = paidOrder(state, NOW.minusSeconds(60));
+        adminCancel(order.id(), newKey(), REASON, adminAuthorization())
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OD006"));
+        assertThat(refundCount(order.id())).isZero();
+    }
+
+    @Test
+    void adminWebCancellationIncludesTheBoundaryAndRejectsStaleOperators() throws Exception {
+        Instant boundary = NOW.minus(Duration.ofHours(72));
+        PaidOrder inside = paidOrder("COMPLETED", boundary);
+        PaidOrder past = paidOrder("COMPLETED", boundary.minusNanos(1000));
+        String admin = adminAuthorization();
+        adminCancel(past.id(), newKey(), REASON, admin)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PY015"));
+        jdbc.update("UPDATE staff_account SET status='INACTIVE' WHERE id=?", ownerId);
+        adminCancel(inside.id(), newKey(), REASON, owner).andExpect(status().isForbidden());
+        adminCancel(inside.id(), newKey(), REASON, admin).andExpect(status().isAccepted());
+    }
+
+    private String adminAuthorization() {
+        long id = fixtures.createStaffAccount(null, "ADMIN", "admin-cancel-" + UUID.randomUUID(),
+                "testPassword123!", "운영자", "ACTIVE");
+        return "Bearer " + tokens.encode(new AuthUser(id, AuthUser.SubjectType.STAFF,
+                AuthUser.Role.ADMIN, null, null), Instant.now());
+    }
+
+    private ResultActions adminCancel(long orderId, String key, String reason, String authorization) throws Exception {
+        return mvc.perform(post(adminCancelPath(orderId))
+                .header("Authorization", authorization).header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("reason", reason))));
+    }
+
+    private String adminCancelPath(long orderId) {
+        return "/api/v1/admin/orders/" + orderId + "/cancel";
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"UNCLAIMED", "PARTIALLY_REFUNDED"})
     void previouslyPaidOrdersStillResumeAsViewOrderAfterCleanupOrPartialRefund(String state) throws Exception {
