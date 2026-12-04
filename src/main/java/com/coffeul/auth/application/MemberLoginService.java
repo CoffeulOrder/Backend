@@ -60,13 +60,14 @@ public class MemberLoginService {
 
         Instant authenticatedAt = Instant.now();
         StudentTerm term = StudentTerm.at(authenticatedAt);
-        if (!term.contains(credential.studentVerifiedAt()) && (verificationToken == null || verificationToken.isBlank()
+        if (!credential.appReview() && !term.contains(credential.studentVerifiedAt())
+                && (verificationToken == null || verificationToken.isBlank()
                 || !memberCredentialPort.tryReverifyStudent(credential.memberId(), verificationToken, term.startsAt(), authenticatedAt))) {
             throw new BusinessException(AuthErrorCode.STUDENT_REVERIFICATION_REQUIRED);
         }
         memberCredentialPort.recordLoginSuccess(credential.memberId(), authenticatedAt);
         AuthUser authUser = new AuthUser(credential.memberId(), AuthUser.SubjectType.MEMBER,
-                AuthUser.Role.CUSTOMER, credential.schoolId(), null);
+                AuthUser.Role.CUSTOMER, credential.schoolId(), null, credential.appReview());
         TokenIssuer.TokenPair tokens = tokenIssuer.issue(authUser, authenticatedAt);
         return new Result(tokens, credential.memberId(), credential.name(), credential.nickname(), credential.schoolId());
     }

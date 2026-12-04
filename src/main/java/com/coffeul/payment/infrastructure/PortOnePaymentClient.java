@@ -56,10 +56,21 @@ public class PortOnePaymentClient {
 
     public record PaidPayment(String paymentId, String transactionId, String storeId, String channelKey,
                               String provider, String version, String currency, long totalAmount,
-                              String method, Instant paidAt) { }
+                              String method, Instant paidAt, String channelType) {
+        public PaidPayment(String paymentId, String transactionId, String storeId, String channelKey,
+                           String provider, String version, String currency, long totalAmount,
+                           String method, Instant paidAt) {
+            this(paymentId, transactionId, storeId, channelKey, provider, version, currency, totalAmount, method, paidAt, null);
+        }
+    }
 
     public record CheckoutState(String status, String paymentId, String storeId, String channelKey,
-                                String provider, String version, String currency, long totalAmount) { }
+                                String provider, String version, String currency, long totalAmount, String channelType) {
+        public CheckoutState(String status, String paymentId, String storeId, String channelKey,
+                             String provider, String version, String currency, long totalAmount) {
+            this(status, paymentId, storeId, channelKey, provider, version, currency, totalAmount, null);
+        }
+    }
 
     /** 상태만 확인한다. READY/FAILED를 결제 승인으로 해석하지 않는다. */
     public Optional<CheckoutState> getCheckoutState(String paymentId, String storeId) {
@@ -79,7 +90,8 @@ public class PortOnePaymentClient {
             JsonNode channel = body.path("channel");
             return Optional.of(new CheckoutState(requiredText(body, "status"), requiredText(body, "id"),
                     requiredText(body, "storeId"), requiredText(channel, "key"), requiredText(channel, "pgProvider"),
-                    requiredText(body, "version"), requiredText(body, "currency"), requiredAmount(body.path("amount"), "total")));
+                    requiredText(body, "version"), requiredText(body, "currency"), requiredAmount(body.path("amount"), "total"),
+                    channel.path("type").textValue()));
         } catch (BusinessException error) {
             if (error.errorCode() == PaymentErrorCode.NOT_PAID) return Optional.empty();
             throw error;
@@ -398,7 +410,8 @@ public class PortOnePaymentClient {
         return new PaidPayment(requiredText(body, "id"), requiredText(body, "transactionId"),
                 requiredText(body, "storeId"), requiredText(channel, "key"), requiredText(channel, "pgProvider"),
                 requiredText(body, "version"), requiredText(body, "currency"), total.longValue(),
-                body.path("method").path("type").textValue(), Instant.parse(requiredText(body, "paidAt")));
+                body.path("method").path("type").textValue(), Instant.parse(requiredText(body, "paidAt")),
+                channel.path("type").textValue());
     }
 
     private String requiredText(JsonNode node, String key) {

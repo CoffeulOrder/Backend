@@ -14,7 +14,9 @@ public interface StoreRepository extends JpaRepository<Store, Long> {
 
     List<Store> findByMerchantId(Long merchantId);
 
-    List<Store> findBySchoolId(Long schoolId);
+    List<Store> findBySchoolIdAndAppReview(Long schoolId, boolean appReview);
+
+    boolean existsByIdAndAppReviewTrue(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Store s where s.id = :id")

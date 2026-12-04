@@ -19,10 +19,13 @@ import java.util.Optional;
 public class PortOnePaymentVerificationService implements PortOnePaymentApi {
     private final PortOnePaymentRepository repository;
     private final PortOnePaymentClient client;
+    private final PortOneReviewChannel reviewChannel;
 
-    public PortOnePaymentVerificationService(PortOnePaymentRepository repository, PortOnePaymentClient client) {
+    public PortOnePaymentVerificationService(PortOnePaymentRepository repository, PortOnePaymentClient client,
+                                              PortOneReviewChannel reviewChannel) {
         this.repository = repository;
         this.client = client;
+        this.reviewChannel = reviewChannel;
     }
 
     @Override
@@ -60,7 +63,8 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         var state = payment.get();
         if (!attempt.paymentId().equals(state.paymentId()) || !attempt.storeId().equals(state.storeId())
                 || !attempt.channelKey().equals(state.channelKey()) || !"INICIS_V2".equals(state.provider())
-                || !"V2".equals(state.version()) || !"KRW".equals(state.currency())) {
+                || !"V2".equals(state.version()) || !"KRW".equals(state.currency())
+                || (attempt.appReview() && !"TEST".equals(state.channelType()))) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
         }
         if (attempt.amount() != state.totalAmount()) {
@@ -84,6 +88,11 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
     }
 
     @Override
+    public void requireCheckoutAvailable(Attempt attempt) {
+        if (attempt.appReview()) reviewChannel.requireTestChannel(attempt.storeId(), attempt.channelKey());
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Attempt lockAttempt(Long orderId, String paymentId) {
         return repository.findForUpdate(orderId, paymentId)
@@ -102,7 +111,8 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         var payment = client.getPaidPayment(attempt.paymentId(), attempt.storeId());
         if (!attempt.paymentId().equals(payment.paymentId()) || !attempt.storeId().equals(payment.storeId())
                 || !attempt.channelKey().equals(payment.channelKey()) || !"KRW".equals(payment.currency())
-                || !"V2".equals(payment.version()) || !PortOnePaymentRepository.PROVIDER.equals(payment.provider())) {
+                || !"V2".equals(payment.version()) || !PortOnePaymentRepository.PROVIDER.equals(payment.provider())
+                || (attempt.appReview() && !"TEST".equals(payment.channelType()))) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
         }
         if (attempt.amount() != payment.totalAmount()) {

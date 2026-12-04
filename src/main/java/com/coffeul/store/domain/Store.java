@@ -38,6 +38,9 @@ public class Store {
     @Column(name = "status", nullable = false, length = 10)
     private String status;
 
+    @Column(name = "app_review", nullable = false, updatable = false)
+    private boolean appReview;
+
     @Column(name = "notice", length = 500)
     private String notice;
 
@@ -69,6 +72,10 @@ public class Store {
 
     public String getStatus() {
         return status;
+    }
+
+    public boolean isAppReview() {
+        return appReview;
     }
 
     public String getNotice() {

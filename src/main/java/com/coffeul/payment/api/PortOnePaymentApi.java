@@ -20,6 +20,8 @@ public interface PortOnePaymentApi {
 
     RetryState inspectRetry(Attempt attempt);
 
+    void requireCheckoutAvailable(Attempt attempt);
+
     void resumeFailedAttempt(Attempt attempt);
 
     record RetryAttempt(Attempt attempt, int attemptNo) { }
@@ -27,7 +29,7 @@ public interface PortOnePaymentApi {
     enum RetryState { NOT_FOUND, READY, FAILED, PAID, WAITING, CANCELED }
 
     record Attempt(long id, long orderId, String paymentId, String status, int amount, String storeId, String channelKey,
-                   String method, Instant approvedAt) {
+                   String method, Instant approvedAt, boolean appReview) {
         public boolean approved() {
             return "APPROVED".equals(status);
         }

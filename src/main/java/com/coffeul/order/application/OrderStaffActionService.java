@@ -2,8 +2,6 @@ package com.coffeul.order.application;
 
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.common.error.BusinessException;
-import com.coffeul.order.api.OrderAheadCountChangedEvent;
-import com.coffeul.order.api.OrderReadyEvent;
 import com.coffeul.order.domain.InvalidOrderTransitionException;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderStatusHistory;
@@ -65,12 +63,7 @@ public class OrderStaffActionService {
     public Order ready(AuthUser staff, Long orderId) {
         return transition(staff, orderId, Order.STATUS_MAKING, Order.STATUS_READY,
                 (order, now) -> order.markReady(now, pickupHold.cleanupAvailableAt(order.getStoreId(), order.getBusinessDate(), now)),
-                order -> {
-                    eventPublisher.publishEvent(
-                            new OrderReadyEvent(order.getId(), order.getStoreId(), order.getMemberId(), order.getPickupNo()));
-                    eventPublisher.publishEvent(
-                            new OrderAheadCountChangedEvent(order.getId(), order.getStoreId(), order.getPlacedAt()));
-                });
+                order -> OrderReadyEvents.publish(eventPublisher, order));
     }
 
     @Transactional

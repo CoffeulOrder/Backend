@@ -54,7 +54,7 @@ public class TokenRefreshService {
             throw new BusinessException(AuthErrorCode.REFRESH_INVALID);
         }
         AuthUser user = context.user();
-        if (user.type() == AuthUser.SubjectType.MEMBER) {
+        if (user.type() == AuthUser.SubjectType.MEMBER && !user.appReview()) {
             StudentTerm term = StudentTerm.at(now);
             if (!term.contains(context.studentVerifiedAt()) || !term.contains(existing.getCreatedAt())) {
                 throw new BusinessException(AuthErrorCode.REFRESH_INVALID);
@@ -87,7 +87,7 @@ public class TokenRefreshService {
                     .filter(MemberCredentialPort.MemberCredential::active)
                     .orElseThrow(() -> new BusinessException(AuthErrorCode.REFRESH_INVALID));
             return new SubjectContext(new AuthUser(credential.memberId(), AuthUser.SubjectType.MEMBER,
-                    AuthUser.Role.CUSTOMER, credential.schoolId(), null), credential.studentVerifiedAt());
+                    AuthUser.Role.CUSTOMER, credential.schoolId(), null, credential.appReview()), credential.studentVerifiedAt());
         }
         var credential = staffCredentialPort.findByIdForUpdate(subject.getSubjectId())
                 .filter(StaffCredentialPort.StaffCredential::active)

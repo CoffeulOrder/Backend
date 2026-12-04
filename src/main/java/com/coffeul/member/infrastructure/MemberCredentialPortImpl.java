@@ -71,6 +71,6 @@ public class MemberCredentialPortImpl implements MemberCredentialPort {
     private MemberCredential toCredential(Member member) {
         return new MemberCredential(member.getId(), member.getSchoolId(), member.getDisplayName(), member.getNickname(),
                 member.getPasswordHash(), member.isActive(), member.getFailedLoginCount(), member.getLockedUntil(),
-                member.getStudentVerifiedAt());
+                member.getStudentVerifiedAt(), member.isAppReview());
     }
 }

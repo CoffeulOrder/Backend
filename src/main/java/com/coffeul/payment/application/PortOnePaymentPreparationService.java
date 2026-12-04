@@ -17,10 +17,13 @@ import org.springframework.util.StringUtils;
 public class PortOnePaymentPreparationService implements PaymentPreparationApi {
     private final PortOneMerchantConfigPort configPort;
     private final PortOnePaymentRepository repository;
+    private final PortOneReviewChannel reviewChannel;
 
-    public PortOnePaymentPreparationService(PortOneMerchantConfigPort configPort, PortOnePaymentRepository repository) {
+    public PortOnePaymentPreparationService(PortOneMerchantConfigPort configPort, PortOnePaymentRepository repository,
+                                             PortOneReviewChannel reviewChannel) {
         this.configPort = configPort;
         this.repository = repository;
+        this.reviewChannel = reviewChannel;
     }
 
     @Override
@@ -31,6 +34,7 @@ public class PortOnePaymentPreparationService implements PaymentPreparationApi {
         var config = configPort.findActiveInicisConfig(storeId)
                 .filter(value -> StringUtils.hasText(value.portOneStoreId()) && StringUtils.hasText(value.channelKey()))
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.SETUP_NOT_READY));
+        if (config.appReview()) reviewChannel.requireTestChannel(config.portOneStoreId(), config.channelKey());
         String paymentId = orderCode + "-1";
         repository.prepare(orderId, storeId, config, paymentId, amount);
         return checkout(paymentId, config.portOneStoreId(), config.channelKey());
@@ -44,6 +48,7 @@ public class PortOnePaymentPreparationService implements PaymentPreparationApi {
         if (attempt.amount() != amount) {
             throw new BusinessException(PaymentErrorCode.AMOUNT_MISMATCH);
         }
+        if (attempt.appReview()) reviewChannel.requireTestChannel(attempt.storeId(), attempt.channelKey());
         return checkout(paymentId, attempt.storeId(), attempt.channelKey());
     }
 

@@ -17,7 +17,8 @@ import java.util.UUID;
 public class PortOnePaymentRepository {
     public static final String PROVIDER = "INICIS_V2";
     private static final String SELECT_ATTEMPT = """
-            SELECT id, order_id, pg_order_id, status, amount, portone_store_id, portone_channel_key, method, approved_at
+            SELECT id, order_id, pg_order_id, status, amount, portone_store_id, portone_channel_key, method, approved_at,
+                app_review
             FROM payment WHERE pg_order_id = ? AND pg_provider = ?
             """;
     private static final RowMapper<Attempt> ATTEMPT_ROW = (rs, row) -> {
@@ -25,7 +26,7 @@ public class PortOnePaymentRepository {
         return new Attempt(rs.getLong("id"), rs.getLong("order_id"), rs.getString("pg_order_id"),
                 rs.getString("status"), rs.getInt("amount"), rs.getString("portone_store_id"),
                 rs.getString("portone_channel_key"), rs.getString("method"),
-                approvedAt == null ? null : approvedAt.toInstant(ZoneOffset.UTC));
+                approvedAt == null ? null : approvedAt.toInstant(ZoneOffset.UTC), rs.getBoolean("app_review"));
     };
 
     private final JdbcTemplate jdbc;
@@ -38,10 +39,10 @@ public class PortOnePaymentRepository {
                         String paymentId, int amount) {
         jdbc.update("""
                 INSERT INTO payment (order_id, store_id, merchant_pg_id, pg_provider, attempt_no,
-                    pg_order_id, amount, status, confirm_idempotency_key, portone_store_id, portone_channel_key)
-                VALUES (?, ?, ?, ?, 1, ?, ?, 'READY', ?, ?, ?)
+                    pg_order_id, amount, status, confirm_idempotency_key, portone_store_id, portone_channel_key, app_review)
+                VALUES (?, ?, ?, ?, 1, ?, ?, 'READY', ?, ?, ?, ?)
                 """, orderId, storeId, config.merchantPgId(), PROVIDER, paymentId, amount,
-                UUID.randomUUID().toString(), config.portOneStoreId(), config.channelKey());
+                UUID.randomUUID().toString(), config.portOneStoreId(), config.channelKey(), config.appReview());
     }
 
     public Optional<Attempt> find(Long orderId, String paymentId) {
@@ -60,7 +61,7 @@ public class PortOnePaymentRepository {
     public Optional<RetryAttempt> findCurrent(long orderId, boolean lock) {
         return jdbc.query("""
                 SELECT id, order_id, pg_order_id, status, amount, portone_store_id, portone_channel_key,
-                    method, approved_at, attempt_no FROM payment
+                    method, approved_at, attempt_no, app_review FROM payment
                 WHERE order_id = ? AND pg_provider = ? ORDER BY attempt_no DESC LIMIT 1
                 """ + (lock ? " FOR UPDATE" : ""),
                 (rs, row) -> new RetryAttempt(ATTEMPT_ROW.mapRow(rs, row), rs.getInt("attempt_no")),
