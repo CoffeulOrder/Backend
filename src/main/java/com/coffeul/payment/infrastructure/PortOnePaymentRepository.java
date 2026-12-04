@@ -73,6 +73,7 @@ public class PortOnePaymentRepository {
                 UPDATE payment SET status = 'READY', failure_code = NULL, failure_message = NULL,
                     failed_at = NULL, payment_key = NULL, approved_at = NULL, method = NULL,
                     card_last_four = NULL, installment_months = NULL, approval_number = NULL, easy_pay_provider = NULL,
+                    card_bin = NULL, card_issuer = NULL,
                     version = version + 1
                 WHERE id = ? AND status IN ('UNKNOWN','FAILED')
                 """, id);
@@ -88,9 +89,11 @@ public class PortOnePaymentRepository {
         var receipt = approval.receiptMetadata();
         return jdbc.update("""
                 UPDATE payment SET status = 'APPROVED', payment_key = ?, method = ?, approved_at = ?,
-                    card_last_four = ?, installment_months = ?, approval_number = ?, easy_pay_provider = ?
+                    card_last_four = ?, installment_months = ?, approval_number = ?, easy_pay_provider = ?,
+                    card_bin = ?, card_issuer = ?
                 WHERE id = ? AND status IN ('READY', 'UNKNOWN')
                 """, approval.transactionId(), approval.method(), LocalDateTime.ofInstant(approval.paidAt(), ZoneOffset.UTC),
-                receipt.cardLastFour(), receipt.installmentMonths(), receipt.approvalNumber(), receipt.easyPayProvider(), id);
+                receipt.cardLastFour(), receipt.installmentMonths(), receipt.approvalNumber(), receipt.easyPayProvider(),
+                receipt.cardBin(), receipt.cardIssuer(), id);
     }
 }
