@@ -10,4 +10,11 @@ public interface StoreQueryApi {
     boolean isReviewCustomer(Long memberId);
 
     Optional<StoreView> findForCustomer(Long storeId, Long memberId);
+
+    Optional<ReceiptStore> findReceiptStore(Long storeId);
+
+    record ReceiptStore(Long storeId, String name, ReceiptSeller seller) { }
+
+    record ReceiptSeller(String businessName, String representativeName, String businessRegistrationNumber,
+                         String phone, String address) { }
 }

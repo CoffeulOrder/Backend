@@ -1,13 +1,13 @@
 package com.coffeul.payment.infrastructure;
 
 import com.coffeul.payment.api.PortOneMerchantConfigPort;
+import com.coffeul.payment.api.PortOnePaymentApi.Approval;
 import com.coffeul.payment.api.PortOnePaymentApi.Attempt;
 import com.coffeul.payment.api.PortOnePaymentApi.RetryAttempt;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -71,7 +71,9 @@ public class PortOnePaymentRepository {
     public int resumeFailed(long id) {
         return jdbc.update("""
                 UPDATE payment SET status = 'READY', failure_code = NULL, failure_message = NULL,
-                    failed_at = NULL, payment_key = NULL, approved_at = NULL, method = NULL, version = version + 1
+                    failed_at = NULL, payment_key = NULL, approved_at = NULL, method = NULL,
+                    card_last_four = NULL, installment_months = NULL, approval_number = NULL, easy_pay_provider = NULL,
+                    version = version + 1
                 WHERE id = ? AND status IN ('UNKNOWN','FAILED')
                 """, id);
     }
@@ -82,10 +84,13 @@ public class PortOnePaymentRepository {
                 .filter(attempt -> paymentId.equals(attempt.paymentId())).findFirst();
     }
 
-    public int approve(long id, String transactionId, String method, Instant paidAt) {
+    public int approve(long id, Approval approval) {
+        var receipt = approval.receiptMetadata();
         return jdbc.update("""
-                UPDATE payment SET status = 'APPROVED', payment_key = ?, method = ?, approved_at = ?
+                UPDATE payment SET status = 'APPROVED', payment_key = ?, method = ?, approved_at = ?,
+                    card_last_four = ?, installment_months = ?, approval_number = ?, easy_pay_provider = ?
                 WHERE id = ? AND status IN ('READY', 'UNKNOWN')
-                """, transactionId, method, LocalDateTime.ofInstant(paidAt, ZoneOffset.UTC), id);
+                """, approval.transactionId(), approval.method(), LocalDateTime.ofInstant(approval.paidAt(), ZoneOffset.UTC),
+                receipt.cardLastFour(), receipt.installmentMonths(), receipt.approvalNumber(), receipt.easyPayProvider(), id);
     }
 }

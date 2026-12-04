@@ -2,6 +2,7 @@ package com.coffeul.payment.infrastructure;
 
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.PortOnePaymentApi.ReceiptMetadata;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,7 +57,14 @@ public class PortOnePaymentClient {
 
     public record PaidPayment(String paymentId, String transactionId, String storeId, String channelKey,
                               String provider, String version, String currency, long totalAmount,
-                              String method, Instant paidAt, String channelType) {
+                              String method, Instant paidAt, String channelType, ReceiptMetadata receiptMetadata) {
+        public PaidPayment(String paymentId, String transactionId, String storeId, String channelKey,
+                           String provider, String version, String currency, long totalAmount,
+                           String method, Instant paidAt, String channelType) {
+            this(paymentId, transactionId, storeId, channelKey, provider, version, currency, totalAmount, method,
+                    paidAt, channelType, ReceiptMetadata.NONE);
+        }
+
         public PaidPayment(String paymentId, String transactionId, String storeId, String channelKey,
                            String provider, String version, String currency, long totalAmount,
                            String method, Instant paidAt) {
@@ -407,11 +415,39 @@ public class PortOnePaymentClient {
             throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
         }
         JsonNode channel = body.path("channel");
+        JsonNode method = body.path("method");
         return new PaidPayment(requiredText(body, "id"), requiredText(body, "transactionId"),
                 requiredText(body, "storeId"), requiredText(channel, "key"), requiredText(channel, "pgProvider"),
                 requiredText(body, "version"), requiredText(body, "currency"), total.longValue(),
-                body.path("method").path("type").textValue(), Instant.parse(requiredText(body, "paidAt")),
-                channel.path("type").textValue());
+                method.path("type").textValue(), Instant.parse(requiredText(body, "paidAt")),
+                channel.path("type").textValue(), receiptMetadata(method));
+    }
+
+    private ReceiptMetadata receiptMetadata(JsonNode method) {
+        String type = method.path("type").textValue();
+        boolean easyPay = "PaymentMethodEasyPay".equals(type) || "EASY_PAY".equals(type);
+        String easyPayProvider = easyPay ? method.path("provider").textValue() : null;
+        JsonNode cardMethod = easyPay ? method.path("easyPayMethod") : method;
+        String cardType = cardMethod.path("type").textValue();
+        if (!"PaymentMethodCard".equals(cardType) && !"CARD".equals(cardType)) {
+            return new ReceiptMetadata(null, null, null, easyPayProvider);
+        }
+
+        JsonNode month = cardMethod.path("installment").path("month");
+        Integer months = month.isIntegralNumber() && month.canConvertToInt() ? month.intValue() : null;
+        return new ReceiptMetadata(cardLastFour(cardMethod.path("card").path("number").textValue()), months,
+                cardMethod.path("approvalNumber").textValue(), easyPayProvider);
+    }
+
+    private String cardLastFour(String number) {
+        if (number == null) return null;
+        String compact = number.replace("-", "").replace(" ", "");
+        // PG may shorten a masked number to ****1234. A bare four-digit value is ambiguous.
+        if (compact.length() > 19 || !compact.matches("[0-9*]*[0-9]{4}")
+                || (compact.indexOf('*') < 0 && compact.length() < 12)) {
+            return null;
+        }
+        return compact.substring(compact.length() - 4);
     }
 
     private String requiredText(JsonNode node, String key) {

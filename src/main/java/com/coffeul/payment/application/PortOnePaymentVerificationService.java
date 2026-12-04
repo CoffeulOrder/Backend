@@ -121,14 +121,14 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         if (payment.transactionId().length() > 200 || (payment.method() != null && payment.method().length() > 30)) {
             throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
         }
-        return new Approval(payment.transactionId(), payment.method(), payment.paidAt());
+        return new Approval(payment.transactionId(), payment.method(), payment.paidAt(), payment.receiptMetadata());
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordApproval(Attempt attempt, Approval approval) {
         try {
-            if (repository.approve(attempt.id(), approval.transactionId(), approval.method(), approval.paidAt()) != 1) {
+            if (repository.approve(attempt.id(), approval) != 1) {
                 throw new BusinessException(PaymentErrorCode.INVALID_STATE);
             }
         } catch (DuplicateKeyException e) {

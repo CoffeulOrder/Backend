@@ -8,6 +8,7 @@ import com.coffeul.common.response.ApiResponse;
 import com.coffeul.order.application.OrderQueryService;
 import com.coffeul.order.application.OrderQueryService.ListFilter;
 import com.coffeul.order.domain.Order;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.CacheControl;
@@ -85,6 +86,28 @@ public class OrderQueryController {
                 order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
                 order.getFulfillmentType(), detail.refund(),
                 Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
+    }
+
+    @Operation(summary = "본인 주문 영수증 조회",
+            description = "고객 Bearer 토큰이 필요합니다. 저장된 승인 내역과 주문 항목을 반환하며, 보관된 값이 없는 승인 정보는 null입니다.")
+    @GetMapping("/api/v1/orders/{orderId}/receipt")
+    public ResponseEntity<ApiResponse<OrderReceiptResponse>> receipt(@Parameter(hidden = true) AuthUser authUser,
+                                                                     @PathVariable Long orderId) {
+        var receipt = orderQueryService.receipt(customerId(authUser), orderId);
+        var order = receipt.order();
+        var payment = receipt.payment();
+        var store = new OrderDetailResponse.Store(receipt.store().storeId(), receipt.store().name());
+        var items = receipt.items().stream()
+                .map(line -> new OrderDetailResponse.Line(line.menuName(), line.options(), line.unitPrice(),
+                        line.quantity(), line.lineAmount()))
+                .toList();
+        var body = new OrderReceiptResponse(order.getId(), order.getOrderCode(), order.getStatus(), store,
+                order.getPickupNo(), receipt.store().seller(), items, order.getSubtotalAmount(), order.getDiscountAmount(),
+                payment.amount(), receipt.refundedAmount(), receipt.refundStatus(),
+                new OrderReceiptResponse.Payment(payment.method(), payment.easyPayProvider(), payment.maskedCardNumber(),
+                        payment.installmentMonths(), payment.approvalNumber(), toKst(payment.approvedAt())));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("영수증을 불러왔어요.", body));
     }
 
     @GetMapping(value = "/api/v1/orders/{orderId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

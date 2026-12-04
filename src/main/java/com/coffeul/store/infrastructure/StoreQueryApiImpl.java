@@ -47,6 +47,15 @@ public class StoreQueryApiImpl implements StoreQueryApi {
                 .orElseGet(() -> !store.appReview()));
     }
 
+    @Override
+    public Optional<ReceiptStore> findReceiptStore(Long storeId) {
+        return storeRepository.findById(storeId).map(store -> new ReceiptStore(store.getId(), store.getName(),
+                merchantRepository.findById(store.getMerchantId())
+                        .map(merchant -> new ReceiptSeller(merchant.getBusinessName(), merchant.getRepresentativeName(),
+                                merchant.getBusinessRegNo(), merchant.getContactPhone(), merchant.getBusinessAddress()))
+                        .orElse(null)));
+    }
+
     private Optional<MemberCredentialPort.MemberCredential> findReviewCustomer(Long memberId) {
         if (memberId == null) return Optional.empty();
         return members.findById(memberId).filter(MemberCredentialPort.MemberCredential::active)

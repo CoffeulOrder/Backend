@@ -39,5 +39,27 @@ public interface PortOnePaymentApi {
         }
     }
 
-    record Approval(String transactionId, String method, Instant paidAt) { }
+    record Approval(String transactionId, String method, Instant paidAt, ReceiptMetadata receiptMetadata) {
+        public Approval {
+            if (receiptMetadata == null) receiptMetadata = ReceiptMetadata.NONE;
+        }
+
+        public Approval(String transactionId, String method, Instant paidAt) {
+            this(transactionId, method, paidAt, ReceiptMetadata.NONE);
+        }
+    }
+
+    record ReceiptMetadata(String cardLastFour, Integer installmentMonths, String approvalNumber, String easyPayProvider) {
+        public static final ReceiptMetadata NONE = new ReceiptMetadata(null, null, null, null);
+
+        public ReceiptMetadata {
+            if (cardLastFour != null && !cardLastFour.matches("[0-9]{4}")) cardLastFour = null;
+            if (installmentMonths != null && (installmentMonths < 0 || installmentMonths > 99)) installmentMonths = null;
+            if (approvalNumber != null && (!approvalNumber.matches("[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+                    || approvalNumber.replace("-", "").matches(".*[0-9]{12,}.*"))) {
+                approvalNumber = null;
+            }
+            if (easyPayProvider != null && !easyPayProvider.matches("[A-Z][A-Z0-9_]{0,39}")) easyPayProvider = null;
+        }
+    }
 }

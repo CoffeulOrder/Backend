@@ -2,6 +2,7 @@ package com.coffeul.payment.infrastructure;
 
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.PortOnePaymentApi.ReceiptMetadata;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +49,52 @@ class PortOnePaymentClientTest {
                 new PortOnePaymentClient.PaidPayment("payment-test", "tx-test", "store-test", "channel-test",
                         "INICIS_V2", "V2", "KRW", 4500, "CARD", Instant.parse("2026-11-12T03:00:00Z")));
         server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"4111-11**-****-1111", "4111111111111111", "****1111"})
+    void approvedCardCapturesOnlyTrailingFourDigits(String cardNumber) {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard", "card":{"number":"%s"},
+                 "approvalNumber":"04135789", "installment":{"month":0}}
+                """.formatted(cardNumber));
+
+        assertThat(payment.method()).isEqualTo("PaymentMethodCard");
+        assertThat(payment.receiptMetadata()).isEqualTo(new ReceiptMetadata("1111", 0, "04135789", null));
+    }
+
+    @Test
+    void approvedEasyPayReadsNestedCardWithoutReplacingMethodType() {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodEasyPay", "provider":"KAKAOPAY",
+                 "easyPayMethod":{"type":"PaymentMethodCard", "card":{"number":"************1234"},
+                                   "approvalNumber":"05781346", "installment":{"month":3}}}
+                """);
+
+        assertThat(payment.method()).isEqualTo("PaymentMethodEasyPay");
+        assertThat(payment.receiptMetadata()).isEqualTo(new ReceiptMetadata("1234", 3, "05781346", "KAKAOPAY"));
+    }
+
+    @Test
+    void nonCardEasyPayKeepsOnlyItsProvider() {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodEasyPay", "provider":"NAVERPAY",
+                 "easyPayMethod":{"type":"PaymentMethodTransfer", "bank":"TEST"}}
+                """);
+
+        assertThat(payment.receiptMetadata()).isEqualTo(new ReceiptMetadata(null, null, null, "NAVERPAY"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"3\"", "3.0", "-1", "70000", "null"})
+    void ambiguousOrMalformedOptionalReceiptDataDoesNotBlockApproval(String months) {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard", "card":{"number":"4111-1111-1111-****", "bin":"411111"},
+                 "approvalNumber":"4111-1111-1111-1111", "installment":{"month":%s}}
+                """.formatted(months));
+
+        assertThat(payment.transactionId()).isEqualTo("tx-test");
+        assertThat(payment.receiptMetadata()).isEqualTo(ReceiptMetadata.NONE);
     }
 
     @Test
@@ -123,5 +170,13 @@ class PortOnePaymentClientTest {
                 .isThrownBy(() -> client.getPaidPayment("payment-test", "store-test"))
                 .satisfies(error -> assertThat(error.errorCode()).isEqualTo(expected));
         server.verify();
+    }
+
+    private PortOnePaymentClient.PaidPayment paidWithMethod(String methodJson) {
+        server.expect(requestTo(URL)).andRespond(withSuccess(
+                PAID.replace("{\"type\":\"CARD\"}", methodJson), MediaType.APPLICATION_JSON));
+        var payment = client.getPaidPayment("payment-test", "store-test");
+        server.verify();
+        return payment;
     }
 }
