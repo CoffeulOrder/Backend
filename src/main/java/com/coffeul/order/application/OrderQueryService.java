@@ -1,6 +1,7 @@
 package com.coffeul.order.application;
 
 import com.coffeul.common.error.BusinessException;
+import com.coffeul.member.api.MemberStatusApi;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderLine;
 import com.coffeul.order.domain.OrderLineOption;
@@ -8,6 +9,8 @@ import com.coffeul.order.infrastructure.OrderLineOptionRepository;
 import com.coffeul.order.infrastructure.OrderLineRepository;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.payment.api.PaymentCancellationApi;
+import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.PaymentStatusApi;
 import com.coffeul.store.api.StoreQueryApi;
 import com.coffeul.store.api.StoreView;
 import org.springframework.beans.factory.ObjectProvider;
@@ -49,18 +52,23 @@ public class OrderQueryService {
     private final OrderLineOptionRepository orderLineOptionRepository;
     private final StoreQueryApi storeQueryApi;
     private final PaymentCancellationApi cancellations;
+    private final PaymentStatusApi paymentStatuses;
+    private final MemberStatusApi members;
     private final Clock clock;
 
     public OrderQueryService(OrderRepository orderRepository,
                               OrderLineRepository orderLineRepository,
                               OrderLineOptionRepository orderLineOptionRepository,
                               StoreQueryApi storeQueryApi, PaymentCancellationApi cancellations,
+                              PaymentStatusApi paymentStatuses, MemberStatusApi members,
                               ObjectProvider<Clock> clocks) {
         this.orderRepository = orderRepository;
         this.orderLineRepository = orderLineRepository;
         this.orderLineOptionRepository = orderLineOptionRepository;
         this.storeQueryApi = storeQueryApi;
         this.cancellations = cancellations;
+        this.paymentStatuses = paymentStatuses;
+        this.members = members;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
@@ -102,6 +110,10 @@ public class OrderQueryService {
                          String refundStatus, PaymentCancellationApi.RefundSummary refund) {
     }
 
+    public record Receipt(Order order, StoreQueryApi.ReceiptStore store, List<DetailLine> items,
+                          PaymentStatusApi.ReceiptApproval payment, int refundedAmount, String refundStatus) {
+    }
+
     public record AheadCountTarget(Long orderId, Long storeId, Instant placedAt, boolean waiting) {
     }
 
@@ -126,6 +138,21 @@ public class OrderQueryService {
         var refund = cancellations.findSummary(orderId).orElse(null);
         String refundStatus = refund == null ? null : refund.status();
         return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus, refund);
+    }
+
+    @Transactional(readOnly = true)
+    public Receipt receipt(Long memberId, Long orderId) {
+        if (!members.isActive(memberId)) {
+            throw new BusinessException(OrderErrorCode.MEMBER_NOT_USABLE);
+        }
+        Order order = findOwnOrder(memberId, orderId);
+        var payment = paymentStatuses.findApprovedForReceipt(orderId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.NOT_PAID));
+        var store = storeQueryApi.findReceiptStore(order.getStoreId())
+                .orElseThrow(() -> new IllegalStateException("주문이 가리키는 매장이 없다: storeId=" + order.getStoreId()));
+        var refund = cancellations.findSummary(orderId).orElse(null);
+        return new Receipt(order, store, linesOf(orderId), payment,
+                refund == null ? 0 : refund.refundedAmount(), refund == null ? null : refund.status());
     }
 
     private Order findOwnOrder(Long memberId, Long orderId) {

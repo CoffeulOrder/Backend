@@ -40,6 +40,21 @@ public class PaymentStatusRepository implements PaymentStatusApi {
                 });
     }
 
+    @Override
+    public Optional<ReceiptApproval> findApprovedForReceipt(long orderId) {
+        return jdbc.query("""
+                SELECT amount, method, easy_pay_provider, card_last_four, installment_months, approval_number, approved_at
+                FROM payment WHERE approved_order_id = ? AND approved_at IS NOT NULL
+                """, (rs, row) -> new ReceiptApproval(rs.getInt("amount"), rs.getString("method"),
+                rs.getString("easy_pay_provider"), maskedCardNumber(rs.getString("card_last_four")),
+                rs.getObject("installment_months", Integer.class), rs.getString("approval_number"),
+                instant(rs, "approved_at")), orderId).stream().findFirst();
+    }
+
+    private static String maskedCardNumber(String lastFour) {
+        return lastFour != null && lastFour.matches("[0-9]{4}") ? "**** **** **** " + lastFour : null;
+    }
+
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         LocalDateTime time = rs.getObject(column, LocalDateTime.class);
         return time == null ? null : time.toInstant(ZoneOffset.UTC);
