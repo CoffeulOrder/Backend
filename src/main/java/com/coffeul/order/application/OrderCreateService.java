@@ -20,6 +20,7 @@ import com.coffeul.order.infrastructure.OrderStatusHistoryRepository;
 import com.coffeul.order.presentation.OrderCreateRequest;
 import com.coffeul.order.presentation.OrderCreateResponse;
 import com.coffeul.payment.api.PaymentAttemptView;
+import com.coffeul.payment.api.PaymentErrorCode;
 import com.coffeul.payment.api.PaymentPreparationApi;
 import com.coffeul.store.api.StoreErrorCode;
 import com.coffeul.store.api.StoreQueryApi;
@@ -103,7 +104,7 @@ public class OrderCreateService {
             return new Result(replay(existing.get(), request), false);
         }
 
-        StoreView store = storeQueryApi.findById(request.storeId())
+        StoreView store = storeQueryApi.findForCustomer(request.storeId(), memberId)
                 .orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
         if (!store.isOpen()) {
             throw BusinessException.withData(StoreErrorCode.NOT_ACCEPTING_ORDERS,
@@ -123,6 +124,7 @@ public class OrderCreateService {
 
         Order order = Order.create(orderCode, memberId, store.id(), store.schoolId(), subtotal, 0,
                 null, request.fulfillmentType(), now, store.commissionRate(), idempotencyKey, requestHash, expiresAt);
+        if (store.appReview()) order.markForAppReview();
         order = orderRepository.save(order);
         orderStatusHistoryRepository.save(OrderStatusHistory.created(order.getId(), Order.STATUS_PENDING_PAYMENT, memberId));
 
@@ -130,6 +132,9 @@ public class OrderCreateService {
 
         PaymentAttemptView payment = paymentPreparationApi.prepareFirstAttempt(
                 order.getId(), order.getStoreId(), orderCode, order.getTotalAmount());
+        if (store.appReview() && payment.portOne() == null) {
+            throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
+        }
         String orderName = drafts.size() == 1
                 ? drafts.get(0).menu().name()
                 : drafts.get(0).menu().name() + " 외 " + (drafts.size() - 1) + "건";

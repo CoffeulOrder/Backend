@@ -101,6 +101,7 @@ public class PortOnePaymentRetryService {
             throw new BusinessException(PaymentErrorCode.RESULT_PENDING);
         }
         placement.validateAvailability(order);
+        payments.requireCheckoutAvailable(attempt);
         if (!"READY".equals(attempt.status())) payments.resumeFailedAttempt(attempt);
         var items = lines.findByOrderId(orderId);
         if (items.isEmpty()) throw new BusinessException(PaymentErrorCode.INVALID_STATE);

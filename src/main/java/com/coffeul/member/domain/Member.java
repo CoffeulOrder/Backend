@@ -36,6 +36,9 @@ public class Member {
     @Column(name = "student_verified_at")
     private Instant studentVerifiedAt;
 
+    @Column(name = "app_review", nullable = false, updatable = false)
+    private boolean appReview;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status = "ACTIVE";
 
@@ -96,6 +99,10 @@ public class Member {
 
     public Instant getStudentVerifiedAt() {
         return studentVerifiedAt;
+    }
+
+    public boolean isAppReview() {
+        return appReview && studentVerifiedAt != null;
     }
 
     public void recordStudentVerification(Instant verifiedAt) {

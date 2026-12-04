@@ -3,6 +3,7 @@ package com.coffeul.store.application;
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.store.api.StoreErrorCode;
+import com.coffeul.store.api.StoreQueryApi;
 import com.coffeul.store.domain.Merchant;
 import com.coffeul.store.domain.School;
 import com.coffeul.store.domain.Store;
@@ -26,23 +27,25 @@ public class StoreQueryService {
     private final MerchantRepository merchantRepository;
     private final StaffStoreRepository staffStoreRepository;
     private final SchoolRepository schoolRepository;
+    private final StoreQueryApi customerAccess;
 
     public StoreQueryService(StoreRepository storeRepository,
                               StoreBusinessHourRepository storeBusinessHourRepository,
                               MerchantRepository merchantRepository,
                               StaffStoreRepository staffStoreRepository,
-                              SchoolRepository schoolRepository) {
+                              SchoolRepository schoolRepository, StoreQueryApi customerAccess) {
         this.storeRepository = storeRepository;
         this.storeBusinessHourRepository = storeBusinessHourRepository;
         this.merchantRepository = merchantRepository;
         this.staffStoreRepository = staffStoreRepository;
         this.schoolRepository = schoolRepository;
+        this.customerAccess = customerAccess;
     }
 
     /** MS-5: 로그인한 고객 학교의 매장 목록. */
     @Transactional(readOnly = true)
-    public List<Store> listBySchool(Long schoolId) {
-        return storeRepository.findBySchoolId(schoolId);
+    public List<Store> listBySchool(Long schoolId, Long memberId) {
+        return storeRepository.findBySchoolIdAndAppReview(schoolId, customerAccess.isReviewCustomer(memberId));
     }
 
     public record StoreDetail(Store store, List<StoreBusinessHour> businessHours, Merchant merchant) {
@@ -53,9 +56,10 @@ public class StoreQueryService {
      * (api.py memo: "다른 학교 매장도 404" — 남의 학교 매장 존재 여부를 흘리지 않는다).
      */
     @Transactional(readOnly = true)
-    public StoreDetail getDetail(Long storeId, Long schoolId) {
+    public StoreDetail getDetail(Long storeId, Long schoolId, Long memberId) {
         Store store = storeRepository.findById(storeId)
                 .filter(s -> s.getSchoolId().equals(schoolId))
+                .filter(s -> s.isAppReview() == customerAccess.isReviewCustomer(memberId))
                 .orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
         List<StoreBusinessHour> businessHours = storeBusinessHourRepository.findByIdStoreIdOrderByIdDayOfWeek(storeId);
         Merchant merchant = merchantRepository.findById(store.getMerchantId())
@@ -78,7 +82,8 @@ public class StoreQueryService {
             }
             default -> List.of();
         };
-        return stores.stream().map(store -> new StaffStoreItem(store, schoolNameOf(store.getSchoolId()))).toList();
+        return stores.stream().filter(store -> !store.isAppReview())
+                .map(store -> new StaffStoreItem(store, schoolNameOf(store.getSchoolId()))).toList();
     }
 
     private String schoolNameOf(Long schoolId) {

@@ -13,6 +13,8 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
+import java.util.Optional;
+
 /**
  * Authorization 헤더의 access 토큰에서 컨트롤러 인자 {@link AuthUser}를 만든다.
  * 연결을 유지하는 API에는 {@link AuthenticatedAccess}로 검증된 만료 시각까지 제공한다.
@@ -40,7 +42,8 @@ public class AuthUserArgumentResolver implements HandlerMethodArgumentResolver {
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
         Class<?> type = parameter.getParameterType();
-        return AuthUser.class.equals(type) || AuthenticatedAccess.class.equals(type);
+        return AuthUser.class.equals(parameter.nestedIfOptional().getNestedParameterType())
+                || AuthenticatedAccess.class.equals(type);
     }
 
     @Override
@@ -48,7 +51,12 @@ public class AuthUserArgumentResolver implements HandlerMethodArgumentResolver {
                                   ModelAndViewContainer mavContainer,
                                   NativeWebRequest webRequest,
                                   WebDataBinderFactory binderFactory) {
-        String token = bearerToken(webRequest.getHeader(HttpHeaders.AUTHORIZATION));
+        String authorization = webRequest.getHeader(HttpHeaders.AUTHORIZATION);
+        if (Optional.class.equals(parameter.getParameterType())) {
+            return authorization == null ? Optional.empty()
+                    : Optional.of(jwtAccessTokenService.decode(bearerToken(authorization)));
+        }
+        String token = bearerToken(authorization);
         if (AuthenticatedAccess.class.equals(parameter.getParameterType())) {
             return jwtAccessTokenService.decodeAuthenticatedAccess(token);
         }

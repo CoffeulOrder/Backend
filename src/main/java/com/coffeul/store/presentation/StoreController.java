@@ -27,7 +27,7 @@ public class StoreController {
     @GetMapping("/api/v1/stores")
     public ApiResponse<List<StoreSummaryResponse>> list(AuthUser authUser) {
         Long schoolId = customerSchoolId(authUser);
-        List<StoreSummaryResponse> stores = storeQueryService.listBySchool(schoolId).stream()
+        List<StoreSummaryResponse> stores = storeQueryService.listBySchool(schoolId, authUser.id()).stream()
                 .map(store -> new StoreSummaryResponse(store.getId(), store.getName(), store.getLocation(), store.getStatus()))
                 .toList();
         return ApiResponse.success("매장 목록을 불러왔어요.", stores);
@@ -36,7 +36,7 @@ public class StoreController {
     @GetMapping("/api/v1/stores/{storeId}")
     public ApiResponse<StoreDetailResponse> detail(AuthUser authUser, @PathVariable Long storeId) {
         Long schoolId = customerSchoolId(authUser);
-        StoreQueryService.StoreDetail detail = storeQueryService.getDetail(storeId, schoolId);
+        StoreQueryService.StoreDetail detail = storeQueryService.getDetail(storeId, schoolId, authUser.id());
         return ApiResponse.success("매장 정보를 불러왔어요.", toResponse(detail));
     }
 

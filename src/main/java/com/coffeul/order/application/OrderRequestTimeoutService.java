@@ -41,6 +41,7 @@ public class OrderRequestTimeoutService {
         }
         String reason = timeoutReason(order);
         order.autoCancelRequested(now);
+        order.scheduleAppReviewStep(now);
         refunds.requestOrderRequestTimeout(orderId, order.getTotalAmount(), reason);
         orders.save(order);
         history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_AUTO_CANCELED,

@@ -6,4 +6,8 @@ import java.util.Optional;
 public interface StoreQueryApi {
 
     Optional<StoreView> findById(Long storeId);
+
+    boolean isReviewCustomer(Long memberId);
+
+    Optional<StoreView> findForCustomer(Long storeId, Long memberId);
 }

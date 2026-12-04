@@ -23,6 +23,6 @@ public interface MemberCredentialPort {
     boolean tryReverifyStudent(Long memberId, String token, Instant termStartedAt, Instant now);
 
     record MemberCredential(Long memberId, Long schoolId, String name, String nickname, String passwordHash, boolean active,
-                             int failedLoginCount, Instant lockedUntil, Instant studentVerifiedAt) {
+                             int failedLoginCount, Instant lockedUntil, Instant studentVerifiedAt, boolean appReview) {
     }
 }
