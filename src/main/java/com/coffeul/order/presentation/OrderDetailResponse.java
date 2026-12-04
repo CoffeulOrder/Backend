@@ -2,6 +2,7 @@ package com.coffeul.order.presentation;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.coffeul.payment.api.PaymentCancellationApi;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -16,9 +17,11 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) PaymentCancellationApi.RefundSummary refund,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime pickupDeadline) {
 
+    @Schema(requiredProperties = {"storeId", "name"})
     public record Store(Long storeId, String name) {
     }
 
+    @Schema(name = "CustomerOrderLine", requiredProperties = {"menuName", "options", "unitPrice", "quantity", "lineAmount"})
     public record Line(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
     }
 

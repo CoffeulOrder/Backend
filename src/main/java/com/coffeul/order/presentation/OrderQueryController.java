@@ -10,8 +10,15 @@ import com.coffeul.order.application.OrderQueryService.ListFilter;
 import com.coffeul.order.domain.Order;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +37,7 @@ import java.util.List;
  * 인증은 MS-16과 동일하게 AuthUser(Bearer 토큰)로 받는다.
  */
 @RestController
+@SecurityScheme(name = "customerBearer", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class OrderQueryController {
 
     private static final ZoneOffset KST = ZoneOffset.of("+09:00");
@@ -89,7 +97,24 @@ public class OrderQueryController {
     }
 
     @Operation(summary = "본인 주문 영수증 조회",
-            description = "고객 Bearer 토큰이 필요합니다. 저장된 승인 내역과 주문 항목을 반환하며, 보관된 값이 없는 승인 정보는 null입니다.")
+            description = "저장된 승인 내역과 주문 항목을 반환합니다. 보관된 값이 없는 승인 정보는 null입니다.",
+            security = @SecurityRequirement(name = "customerBearer"))
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "영수증 조회 성공",
+                    useReturnTypeSchema = true,
+                    headers = @Header(name = HttpHeaders.CACHE_CONTROL, required = true,
+                            schema = @Schema(types = "string", allowableValues = "no-store"))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "잘못된 주문 ID (C001)",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "인증 누락 또는 유효하지 않은 토큰 (C002)",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "고객 권한 없음 (C003) 또는 비활성 계정 (AUTH_005)",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "없는 주문 또는 다른 고객의 주문 (OD005)",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "승인된 결제 없음 (PY009)",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiResponse.class)))
+    })
     @GetMapping("/api/v1/orders/{orderId}/receipt")
     public ResponseEntity<ApiResponse<OrderReceiptResponse>> receipt(@Parameter(hidden = true) AuthUser authUser,
                                                                      @PathVariable Long orderId) {
