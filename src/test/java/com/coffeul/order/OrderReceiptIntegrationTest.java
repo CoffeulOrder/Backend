@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -151,6 +152,25 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
         String repeatedResponse = receipt(orderId, customerAuth).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(json.readTree(repeatedResponse).path("data")).isEqualTo(data);
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NONE", value = {
+            "532750, 4321, 5327 **** **** 4321",
+            "53275012, 4321, 5327 **** **** 4321",
+            "532750, NONE, 5327 50** **** ****",
+            "NONE, 4321, **** **** **** 4321"})
+    void maskedCardNumberShowsOnlyStoredBinAndTrailingDigits(String bin, String lastFour, String expected)
+            throws Exception {
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        long paymentId = createPayment(orderId, 1, "APPROVED", 1500, "PaymentMethodCard");
+        jdbc.update("UPDATE payment SET card_bin = ?, card_last_four = ?, card_issuer = 'CARD_COMPANY_HYUNDAI' "
+                + "WHERE id = ?", bin, lastFour, paymentId);
+
+        receipt(orderId, customerAuth).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.maskedCardNumber").value(expected))
+                .andExpect(jsonPath("$.data.payment.cardBin").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.payment.cardIssuer").doesNotHaveJsonPath());
     }
 
     @Test
