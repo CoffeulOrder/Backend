@@ -96,6 +96,21 @@ SNS 주제 `ormo-dev-alerts`를 구독한 메일로 간다. 받는 사람 추가
 echo '*/5 * * * * root /opt/ormo/Backend/deploy/healthcheck.sh >> /var/log/ormo-health.log 2>&1' | sudo tee /etc/cron.d/ormo-health
 ```
 
+## 로그와 접속기록
+
+개인정보 처리방침 제9조(접속기록 보관·점검)에 맞춘 구성이다.
+
+| 무엇 | 어디에 | 보관 |
+| --- | --- | --- |
+| API 접속기록(시각 · IP · 경로 · 응답 코드) | CloudWatch 로그 그룹 `/ormo/dev/access` | 1년 |
+| 애플리케이션 로그 | CloudWatch 로그 그룹 `/ormo/dev/backend` | 90일 |
+| AWS 콘솔 · CLI · SSM 작업 기록 | CloudTrail `ormo-management` → S3 `ormo-cloudtrail-221027285520` | 1년 |
+
+- 접속기록에는 요청·응답 헤더를 넣지 않는다. 토큰과 PIN 증명이 로그에 남지 않게 하려는 것이다. 그래서 User-Agent도 없다.
+- 서버에서 `docker compose logs`는 그대로 된다(최근 분량만). 오래된 것은 CloudWatch에서 본다.
+- 로그 그룹은 미리 만들어져 있어야 한다. 없으면 caddy · backend 컨테이너가 뜨지 않는다. 새 환경을 만들 때는 그룹과 EC2 역할의 `ormo-api-logs` 정책을 먼저 만든다.
+- 보관 기간을 바꾸려면 `aws logs put-retention-policy --log-group-name /ormo/dev/access --retention-in-days <일수>`.
+
 ## 가짜 데이터 다시 넣기
 
 ```bash

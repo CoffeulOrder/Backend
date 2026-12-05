@@ -16,9 +16,16 @@ services:
       - caddy-config:/config
     depends_on:
       - backend
+    # 접속기록은 CloudWatch에 1년 둔다. 서버에도 최근 분량이 남아 docker compose logs는 그대로 된다.
+    # non-blocking: CloudWatch가 느리거나 끊겨도 요청 처리를 붙잡지 않는다(넘치면 오래된 로그부터 버린다).
     logging:
-      driver: json-file
-      options: { max-size: "20m", max-file: "3" }
+      driver: awslogs
+      options:
+        awslogs-region: ap-northeast-2
+        awslogs-group: /ormo/dev/access
+        tag: "caddy-{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   backend:
     image: ormo-backend:${IMAGE_TAG:-latest}
@@ -59,9 +66,15 @@ services:
       JAVA_TOOL_OPTIONS: "-Xmx768m"
     expose:
       - "8080"
+    # 애플리케이션 로그는 CloudWatch에 90일 둔다.
     logging:
-      driver: json-file
-      options: { max-size: "20m", max-file: "5" }
+      driver: awslogs
+      options:
+        awslogs-region: ap-northeast-2
+        awslogs-group: /ormo/dev/backend
+        tag: "backend-{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   mysql:
     image: mysql:8.4
