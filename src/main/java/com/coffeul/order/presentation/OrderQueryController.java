@@ -104,8 +104,7 @@ public class OrderQueryController {
         var body = new OrderReceiptResponse(order.getId(), order.getOrderCode(), order.getStatus(), store,
                 order.getPickupNo(), receipt.store().seller(), items, order.getSubtotalAmount(), order.getDiscountAmount(),
                 payment.amount(), receipt.refundedAmount(), receipt.refundStatus(),
-                new OrderReceiptResponse.Payment(payment.method(), payment.easyPayProvider(), payment.maskedCardNumber(),
-                        payment.installmentMonths(), payment.approvalNumber(), toKst(payment.approvedAt())));
+                OrderReceiptResponse.Payment.from(payment, toKst(payment.approvedAt())));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success("영수증을 불러왔어요.", body));
     }

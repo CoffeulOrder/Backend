@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -130,7 +131,8 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.paidAmount").value(3500))
                 .andExpect(jsonPath("$.data.refundedAmount").value(0))
                 .andExpect(jsonPath("$.data.refundStatus").value(nullValue()))
-                .andExpect(jsonPath("$.data.payment.method").value("PaymentMethodCard"))
+                .andExpect(jsonPath("$.data.payment.method").value("카드 결제"))
+                .andExpect(jsonPath("$.data.payment.methodCode").value("PaymentMethodCard"))
                 .andExpect(jsonPath("$.data.payment.easyPayProvider").value(nullValue()))
                 .andExpect(jsonPath("$.data.payment.maskedCardNumber").value("**** **** **** 1234"))
                 .andExpect(jsonPath("$.data.payment.installmentMonths").value(3))
@@ -152,6 +154,25 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
         assertThat(json.readTree(repeatedResponse).path("data")).isEqualTo(data);
     }
 
+    @ParameterizedTest
+    @CsvSource(nullValues = "NONE", value = {
+            "532750, 4321, 5327 **** **** 4321",
+            "53275012, 4321, 5327 **** **** 4321",
+            "532750, NONE, 5327 50** **** ****",
+            "NONE, 4321, **** **** **** 4321"})
+    void maskedCardNumberShowsOnlyStoredBinAndTrailingDigits(String bin, String lastFour, String expected)
+            throws Exception {
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        long paymentId = createPayment(orderId, 1, "APPROVED", 1500, "PaymentMethodCard");
+        jdbc.update("UPDATE payment SET card_bin = ?, card_last_four = ?, card_issuer = 'CARD_COMPANY_HYUNDAI' "
+                + "WHERE id = ?", bin, lastFour, paymentId);
+
+        receipt(orderId, customerAuth).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.maskedCardNumber").value(expected))
+                .andExpect(jsonPath("$.data.payment.cardBin").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.payment.cardIssuer").doesNotHaveJsonPath());
+    }
+
     @Test
     void unrecordedPaymentFieldsAreExplicitNullsAndLaterFailureDoesNotHideApproval() throws Exception {
         long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
@@ -163,6 +184,8 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.payment.approvedAt").isNotEmpty())
                 .andExpect(jsonPath("$.data.payment.method").hasJsonPath())
                 .andExpect(jsonPath("$.data.payment.method", nullValue()))
+                .andExpect(jsonPath("$.data.payment.methodCode").hasJsonPath())
+                .andExpect(jsonPath("$.data.payment.methodCode", nullValue()))
                 .andExpect(jsonPath("$.data.payment.easyPayProvider").hasJsonPath())
                 .andExpect(jsonPath("$.data.payment.easyPayProvider", nullValue()))
                 .andExpect(jsonPath("$.data.payment.maskedCardNumber").hasJsonPath())
@@ -189,9 +212,24 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.paidAmount").value(4000))
                 .andExpect(jsonPath("$.data.refundedAmount").value(1500))
                 .andExpect(jsonPath("$.data.refundStatus").value("REQUESTED"))
-                .andExpect(jsonPath("$.data.payment.method").value("PaymentMethodEasyPay"))
+                .andExpect(jsonPath("$.data.payment.method").value("카카오페이"))
+                .andExpect(jsonPath("$.data.payment.methodCode").value("PaymentMethodEasyPay"))
                 .andExpect(jsonPath("$.data.payment.easyPayProvider").value("KAKAOPAY"))
                 .andExpect(jsonPath("$.data.payment.maskedCardNumber", nullValue()));
+    }
+
+    @Test
+    void legacyEasyPayUsesGenericLabelAndDoesNotGuessCardDetails() throws Exception {
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        createPayment(orderId, 1, "APPROVED", 1500, "PaymentMethodEasyPay");
+
+        receipt(orderId, customerAuth).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.method").value("간편결제"))
+                .andExpect(jsonPath("$.data.payment.methodCode").value("PaymentMethodEasyPay"))
+                .andExpect(jsonPath("$.data.payment.easyPayProvider", nullValue()))
+                .andExpect(jsonPath("$.data.payment.installmentMonths", nullValue()))
+                .andExpect(jsonPath("$.data.payment.maskedCardNumber", nullValue()))
+                .andExpect(jsonPath("$.data.payment.approvalNumber", nullValue()));
     }
 
     @Test

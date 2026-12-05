@@ -2,4 +2,18 @@
 api.orso.it.kr {
 	encode gzip
 	reverse_proxy backend:8080
+
+	# 접속기록(시각 · IP · 경로 · 응답 코드). docker가 CloudWatch /ormo/dev/access 로 보낸다(1년 보관).
+	# 헤더는 통째로 뺀다 — 토큰과 PIN 증명(X-Store-Pin-Proof)이 로그에 남지 않게 한다.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
 }
