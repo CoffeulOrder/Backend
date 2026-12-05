@@ -13,8 +13,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Objects;
 
 @Service
@@ -46,18 +50,41 @@ public class StaffRefundService implements StaffRefundApi {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean hasRemainingRefundRequest(Long orderId, String clientIdempotencyKey) {
+        return hasRequest(orderId, remainingRefundKey(clientIdempotencyKey));
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Submission request(Long orderId, Long staffId, int amount, String reason, String customerMemo,
                               String clientIdempotencyKey, Instant readyAt, Instant now) {
-        validate(amount, reason, customerMemo, clientIdempotencyKey);
+        if (amount <= 0) throw new BusinessException(CommonErrorCode.VALIDATION_FAILED);
+        validateText(reason, customerMemo);
+        validateKey(clientIdempotencyKey);
+        return requestRefund(orderId, staffId, amount, reason, customerMemo, clientIdempotencyKey, readyAt, now);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Submission refundRemaining(Long orderId, Long staffId, String reason, String customerMemo,
+                                      String clientIdempotencyKey, Instant readyAt, Instant now) {
+        validateText(reason, customerMemo);
+        return requestRefund(orderId, staffId, null, reason, customerMemo, remainingRefundKey(clientIdempotencyKey),
+                readyAt, now);
+    }
+
+    private Submission requestRefund(Long orderId, Long staffId, Integer requestedAmount, String reason, String customerMemo,
+                                     String refundKey, Instant readyAt, Instant now) {
         String normalizedReason = reason.strip();
         String memo = customerMemo == null || customerMemo.isBlank() ? null : customerMemo.strip();
         Payment payment = refunds.lockPayment(orderId)
                 .orElseThrow(() -> new BusinessException(PaymentErrorCode.ATTEMPT_NOT_FOUND));
-        var existing = refunds.findStaffRequest(payment.id(), clientIdempotencyKey);
+        var existing = refunds.findStaffRequest(payment.id(), refundKey);
         if (existing.isPresent()) {
             StaffRequest request = existing.get();
-            if (request.cancellation().amount() != amount || !Objects.equals(request.staffId(), staffId)
+            if ((requestedAmount != null && request.cancellation().amount() != requestedAmount)
+                    || !Objects.equals(request.staffId(), staffId)
                     || !Objects.equals(request.reason(), normalizedReason) || !Objects.equals(request.customerMemo(), memo)) {
                 throw new BusinessException(PaymentErrorCode.REFUND_IDEMPOTENCY_CONFLICT);
             }
@@ -70,11 +97,14 @@ public class StaffRefundService implements StaffRefundApi {
             throw new BusinessException(PaymentErrorCode.REFUND_READY_TIME_UNAVAILABLE);
         }
         if (!summary.withinWindow()) throw new BusinessException(PaymentErrorCode.REFUND_WINDOW_EXPIRED);
-        if (amount > summary.remainingAmount()) throw new BusinessException(PaymentErrorCode.REFUND_AMOUNT_EXCEEDED);
+        int amount = requestedAmount == null ? summary.remainingAmount() : requestedAmount;
+        if (amount <= 0 || amount > summary.remainingAmount()) {
+            throw new BusinessException(PaymentErrorCode.REFUND_AMOUNT_EXCEEDED);
+        }
         if (!"APPROVED".equals(payment.status())) throw new BusinessException(PaymentErrorCode.INVALID_STATE);
         if (!gateway.supports(payment.provider())) throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
         return submission(refunds.insertStaffRefund(payment, staffId, amount, normalizedReason, memo,
-                clientIdempotencyKey, summary.policyHours(), summary.totalAmount() - summary.refundedAmount()));
+                refundKey, summary.policyHours(), summary.totalAmount() - summary.refundedAmount()));
     }
 
     private Summary summarize(Payment payment, Instant readyAt, Instant now) {
@@ -98,10 +128,26 @@ public class StaffRefundService implements StaffRefundApi {
                 request.cancellation().amount(), request.reason(), request.customerMemo());
     }
 
-    private void validate(int amount, String reason, String memo, String key) {
-        if (amount <= 0 || reason == null || reason.isBlank() || reason.length() > 200
-                || (memo != null && memo.length() > 200) || key == null || !key.matches("[A-Za-z0-9_-]{1,64}")) {
+    private void validateText(String reason, String memo) {
+        if (reason == null || reason.isBlank() || reason.length() > 200 || (memo != null && memo.length() > 200)) {
             throw new BusinessException(CommonErrorCode.VALIDATION_FAILED);
+        }
+    }
+
+    private void validateKey(String key) {
+        if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw new BusinessException(CommonErrorCode.VALIDATION_FAILED);
+        }
+    }
+
+    private String remainingRefundKey(String key) {
+        validateKey(key);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.US_ASCII));
+            // 일반 직원 환불의 요청 키에는 마침표를 허용하지 않는다.
+            return "." + Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", ex);
         }
     }
 }

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 @Service
 public class OrderStaffRefundService {
@@ -40,6 +41,16 @@ public class OrderStaffRefundService {
     @Transactional(readOnly = true)
     public View inspect(AuthUser staff, Long orderId) {
         access.requireActiveStaff(staff);
+        return inspectOrder(staff, orderId);
+    }
+
+    @Transactional(readOnly = true)
+    public View inspectForAdminWeb(AuthUser operator, Long orderId) {
+        access.requireActiveRefundOperator(operator);
+        return inspectOrder(operator, orderId);
+    }
+
+    private View inspectOrder(AuthUser staff, Long orderId) {
         Order order = visible(orders.findById(orderId).orElse(null));
         access.checkStore(staff, order.getStoreId());
         return view(order, refunds.inspect(orderId, order.getReadyAt(), clock.instant()));
@@ -55,14 +66,34 @@ public class OrderStaffRefundService {
         Order order = visible(orders.findByIdForUpdate(orderId).orElse(null));
         access.requireActiveStaff(staff);
         access.checkStore(staff, order.getStoreId());
-        if (!REFUNDABLE.contains(order.getStatus())
-                && !(Order.STATUS_REFUNDED.equals(order.getStatus()) && refunds.hasRequest(orderId, key))) {
-            throw BusinessException.withData(OrderErrorCode.INVALID_TRANSITION,
-                    OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", order.getStatus()));
-        }
+        requireRefundable(order, () -> refunds.hasRequest(orderId, key));
         var now = clock.instant();
         var result = refunds.request(orderId, staff.id(), amount, reason, memo, key, order.getReadyAt(), now);
         return new Result(view(order, refunds.inspect(orderId, order.getReadyAt(), now)), result);
+    }
+
+    @Transactional
+    public Result cancelForAdminWeb(AuthUser operator, Long orderId, String reason, String memo, String key) {
+        if (operator.type() != AuthUser.SubjectType.STAFF
+                || (operator.role() != AuthUser.Role.ADMIN && operator.role() != AuthUser.Role.OWNER
+                    && operator.role() != AuthUser.Role.STAFF)) {
+            throw new BusinessException(CommonErrorCode.FORBIDDEN);
+        }
+        Order order = visible(orders.findByIdForUpdate(orderId).orElse(null));
+        access.requireActiveRefundOperator(operator);
+        access.checkStore(operator, order.getStoreId());
+        requireRefundable(order, () -> refunds.hasRemainingRefundRequest(orderId, key));
+        var now = clock.instant();
+        var result = refunds.refundRemaining(orderId, operator.id(), reason, memo, key, order.getReadyAt(), now);
+        return new Result(view(order, refunds.inspect(orderId, order.getReadyAt(), now)), result);
+    }
+
+    private void requireRefundable(Order order, BooleanSupplier hasPreviousRequest) {
+        if (!REFUNDABLE.contains(order.getStatus())
+                && !(Order.STATUS_REFUNDED.equals(order.getStatus()) && hasPreviousRequest.getAsBoolean())) {
+            throw BusinessException.withData(OrderErrorCode.INVALID_TRANSITION,
+                    OrderErrorCode.INVALID_TRANSITION.message(), Map.of("currentStatus", order.getStatus()));
+        }
     }
 
     private Order visible(Order order) {
