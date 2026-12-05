@@ -30,6 +30,7 @@ public class JwtAccessTokenService {
     private static final String CLAIM_SCHOOL = "sch";
     private static final String CLAIM_MERCHANT = "mer";
     private static final String CLAIM_APP_REVIEW = "review";
+    private static final String CLAIM_SESSION_FAMILY = "sid";
 
     private final SecretKey key;
     private final Duration ttl;
@@ -45,6 +46,10 @@ public class JwtAccessTokenService {
     }
 
     public String encode(AuthUser user, Instant now) {
+        return encode(user, now, null);
+    }
+
+    String encode(AuthUser user, Instant now, String sessionFamilyId) {
         var builder = Jwts.builder()
                 .subject(String.valueOf(user.id()))
                 .claim(CLAIM_TYPE, user.type().name())
@@ -59,6 +64,9 @@ public class JwtAccessTokenService {
         }
         if (user.type() == AuthUser.SubjectType.MEMBER && user.appReview()) {
             builder.claim(CLAIM_APP_REVIEW, true);
+        }
+        if (sessionFamilyId != null) {
+            builder.claim(CLAIM_SESSION_FAMILY, sessionFamilyId);
         }
         return builder.signWith(key).compact();
     }
@@ -86,7 +94,8 @@ public class JwtAccessTokenService {
         if (expiration == null) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        return new AuthenticatedAccess(userFrom(claims), expiration.toInstant());
+        return new AuthenticatedAccess(userFrom(claims), expiration.toInstant(),
+                claims.get(CLAIM_SESSION_FAMILY, String.class));
     }
 
     private Claims verifiedClaims(String token) {
