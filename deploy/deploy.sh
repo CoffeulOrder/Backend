@@ -1,5 +1,5 @@
 #!/bin/bash
-# 개발 서버에서 실행: 지정한 브랜치(기본 develop)를 받아 빌드하고 교체한다.
+# 개발 서버에서 실행: 지정한 브랜치(기본 main)를 받아 빌드하고 교체한다.
 #   sudo /opt/ormo/Backend/deploy/deploy.sh [git-ref]
 # 실패하면 직전 이미지로 되돌린다. 수동 복구는 rollback.sh.
 set -euo pipefail
@@ -9,7 +9,7 @@ main() {
   # 두 배포가 겹치지 않게 잠근다(자동 배포와 수동 배포가 동시에 도는 경우).
   exec 9>/var/lock/ormo-deploy.lock
   flock -w 900 9 || { echo "[deploy] 다른 배포가 15분 넘게 끝나지 않았다." >&2; exit 1; }
-  REF="${1:-develop}"
+  REF="${1:-main}"
   cd "$(dirname "$0")"
   REGION=ap-northeast-2
   # 없어도 되는 값: Parameter Store에 없으면 기본값을 쓴다.
