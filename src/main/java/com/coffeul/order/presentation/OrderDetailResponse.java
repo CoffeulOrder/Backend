@@ -14,7 +14,8 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
                                    String rejectReasonDetail,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) String fulfillmentType,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) PaymentCancellationApi.RefundSummary refund,
-                                   @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime pickupDeadline) {
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime pickupDeadline,
+                                   boolean appReview) {
 
     public record Store(Long storeId, String name) {
     }

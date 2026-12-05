@@ -18,7 +18,13 @@ import java.util.UUID;
 @Repository
 public class PaymentCancellationRepository {
     public record Payment(long id, long orderId, String provider, String paymentId, String transactionId,
-                          String storeId, String channelKey, int amount, String status) { }
+                          String storeId, String channelKey, int amount, String status, boolean appReview,
+                          String method) {
+        /** 심사 결제이면서 승인 수단이 로컬 표시값일 때만 실제 PG 출금이 없었던 것으로 본다. */
+        public boolean locallyApproved() {
+            return appReview && "APP_REVIEW".equals(method);
+        }
+    }
     public record CancellationRequest(Cancellation cancellation, String requestedByType, String reason) { }
     public record StaffRequest(Cancellation cancellation, Long staffId, String reason, String customerMemo) { }
     public record Claim(long id, Payment payment, int amount, String idempotencyKey, int attempt,
@@ -217,7 +223,8 @@ public class PaymentCancellationRepository {
     private static Payment payment(ResultSet rs) throws SQLException {
         return new Payment(rs.getLong("id"), rs.getLong("order_id"), rs.getString("pg_provider"),
                 rs.getString("pg_order_id"), rs.getString("payment_key"), rs.getString("portone_store_id"),
-                rs.getString("portone_channel_key"), rs.getInt("amount"), rs.getString("status"));
+                rs.getString("portone_channel_key"), rs.getInt("amount"), rs.getString("status"),
+                rs.getBoolean("app_review"), rs.getString("method"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

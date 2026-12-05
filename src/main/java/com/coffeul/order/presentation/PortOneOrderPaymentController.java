@@ -29,7 +29,8 @@ public class PortOneOrderPaymentController {
     public record Request(@NotNull @Positive Long orderId,
                           @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{6,64}") String paymentId) { }
 
-    public record Response(Long orderId, String orderCode, String status, Short pickupNo, Payment payment) { }
+    public record Response(Long orderId, String orderCode, String status, Short pickupNo, Payment payment,
+                           boolean appReview) { }
 
     public record Payment(String status, int amount, String method, Instant approvedAt) { }
 
@@ -42,6 +43,7 @@ public class PortOneOrderPaymentController {
         var order = result.order();
         return ApiResponse.success("결제를 확인했어요.", new Response(order.getId(), order.getOrderCode(),
                 order.getStatus(), order.getPickupNo(),
-                new Payment("APPROVED", result.amount(), result.method(), result.approvedAt())));
+                new Payment("APPROVED", result.amount(), result.method(), result.approvedAt()),
+                order.isAppReview()));
     }
 }

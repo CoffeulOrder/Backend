@@ -34,6 +34,7 @@ public record OrderReceiptResponse(Long orderId, String orderCode, String status
         private static String displayMethod(String method, String provider) {
             if (method == null || method.isBlank()) return null;
             return switch (method) {
+                case "APP_REVIEW" -> "테스트 결제(청구 없음)";
                 case "PaymentMethodCard", "CARD" -> "카드 결제";
                 case "PaymentMethodEasyPay", "EASY_PAY" -> switch (provider) {
                     case "KAKAOPAY" -> "카카오페이";

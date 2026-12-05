@@ -73,7 +73,7 @@ public class OrderQueryService {
     }
 
     public record ListItem(Long orderId, String orderCode, String storeName, String status, Short pickupNo,
-                            String itemSummary, int totalAmount, Instant placedAt) {
+                            String itemSummary, int totalAmount, Instant placedAt, boolean appReview) {
     }
 
     public record ListResult(List<ListItem> content, int page, int size, boolean hasNext) {
@@ -98,7 +98,7 @@ public class OrderQueryService {
                 .map(order -> new ListItem(order.getId(), order.getOrderCode(),
                         storeNames.computeIfAbsent(order.getStoreId(), this::storeNameOf),
                         order.getStatus(), order.getPickupNo(), itemSummaryOf(order.getId()),
-                        order.getTotalAmount(), order.getPlacedAt()))
+                        order.getTotalAmount(), order.getPlacedAt(), order.isAppReview()))
                 .toList();
         return new ListResult(content, page, size, slice.hasNext());
     }
