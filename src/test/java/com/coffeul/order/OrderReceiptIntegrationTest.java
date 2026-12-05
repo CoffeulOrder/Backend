@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,19 +75,83 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void openApiDocumentsOnlyTheOrderIdParameterAndNullableApprovalDetails() throws Exception {
+    void openApiDocumentsTheReceiptWireShape() throws Exception {
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        long menuId = fixtures.createMenuItem(storeId, "영수증 메뉴", 4000, false);
+        fixtures.createOrderLine(orderId, menuId, "영수증 메뉴", 4000, 1);
+        createPayment(orderId, 1, "APPROVED", 4000, null);
+        var receiptBody = receipt(orderId, customerAuth).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var receipt = json.readTree(receiptBody).path("data");
+
         String body = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         var spec = json.readTree(body);
-        var parameters = spec.path("paths").path(RECEIPT_PATH).path("get").path("parameters");
+        var components = spec.path("components");
+        var schemas = components.path("schemas");
+        var paths = spec.path("paths");
+        var operation = paths.path(RECEIPT_PATH).path("get");
+        var parameters = operation.path("parameters");
         assertThat(parameters).hasSize(1);
         assertThat(parameters.get(0).path("name").asText()).isEqualTo("orderId");
-        var payment = spec.path("components").path("schemas").path("OrderReceiptPayment").path("properties");
-        assertThat(payment.path("maskedCardNumber").path("type")).map(JsonNode::asText)
-                .containsExactlyInAnyOrder("string", "null");
+        assertThat(parameters.get(0).path("in").asText()).isEqualTo("path");
+
+        var security = components.path("securitySchemes").path("customerBearer");
+        assertThat(security.path("type").asText()).isEqualTo("http");
+        assertThat(security.path("scheme").asText()).isEqualTo("bearer");
+        assertThat(security.path("bearerFormat").asText()).isEqualTo("JWT");
+        assertThat(operation.path("security").get(0).path("customerBearer").isArray()).isTrue();
+
+        var responses = operation.path("responses");
+        assertThat(responses.properties()).extracting(Map.Entry::getKey)
+                .containsExactlyInAnyOrder("200", "400", "401", "403", "404", "409");
+        var success = responses.path("200");
+        var header = success.path("headers").path("Cache-Control");
+        assertThat(header.path("required").asBoolean()).isTrue();
+        assertThat(header.path("schema").path("type").asText()).isEqualTo("string");
+        assertThat(header.path("schema").path("enum")).map(JsonNode::asText).containsExactly("no-store");
+        assertThat(success.path("content").path("application/json").path("schema").path("$ref").asText())
+                .isEqualTo("#/components/schemas/ApiResponseOrderReceiptResponse");
+        for (var code : new String[]{"400", "401", "403", "404", "409"}) {
+            var error = responses.path(code).path("content").path("application/json").path("schema");
+            assertThat(error.path("$ref").asText()).isEqualTo("#/components/schemas/ApiResponse");
+        }
+
+        var receiptSchema = schemas.path("OrderReceiptResponse");
+        assertSchemaMatchesRequiredKeys(receiptSchema, receipt);
+        assertSchemaMatchesRequiredKeys(schemas.path("OrderReceiptPayment"), receipt.path("payment"));
+        assertSchemaMatchesRequiredKeys(schemas.path("ReceiptSeller"), receipt.path("seller"));
+        assertSchemaMatchesRequiredKeys(schemas.path("CustomerOrderLine"), receipt.path("items").get(0));
+        assertThat(receiptSchema.path("properties").path("items").path("items").path("$ref").asText())
+                .isEqualTo("#/components/schemas/CustomerOrderLine");
+        assertThat(schemas.path("OrderDetailResponse").path("properties").path("items").path("items").path("$ref").asText())
+                .isEqualTo("#/components/schemas/CustomerOrderLine");
+        assertThat(schemas.path("OrderStaffDetailResponse").path("properties").path("items").path("items").path("$ref").asText())
+                .isNotEqualTo("#/components/schemas/CustomerOrderLine");
+
+        var seller = receiptSchema.path("properties").path("seller");
+        assertThat(seller.has("$ref")).isFalse();
+        assertThat(seller.has("type")).isFalse();
+        assertThat(seller.has("allOf")).isFalse();
+        assertThat(seller.path("anyOf")).satisfiesExactlyInAnyOrder(
+                node -> assertThat(node.path("$ref").asText()).isEqualTo("#/components/schemas/ReceiptSeller"),
+                node -> assertThat(node.path("type").asText()).isEqualTo("null"));
+
+        var payment = schemas.path("OrderReceiptPayment").path("properties");
+        for (var field : new String[]{"method", "methodCode", "easyPayProvider", "maskedCardNumber", "approvalNumber"}) {
+            assertThat(payment.path(field).path("type")).map(JsonNode::asText).containsExactlyInAnyOrder("string", "null");
+            assertThat(receipt.path("payment").path(field).isNull()).isTrue();
+        }
         assertThat(payment.path("installmentMonths").path("type")).map(JsonNode::asText)
                 .containsExactlyInAnyOrder("integer", "null");
-        assertThat(payment.has("cardNumber")).isFalse();
+        assertThat(receipt.path("payment").path("installmentMonths").isNull()).isTrue();
+    }
+
+    private static void assertSchemaMatchesRequiredKeys(JsonNode schema, JsonNode value) {
+        var keys = value.properties().stream().map(Map.Entry::getKey).toList();
+        assertThat(keys).isNotEmpty();
+        assertThat(schema.path("properties").properties()).extracting(Map.Entry::getKey).containsExactlyInAnyOrderElementsOf(keys);
+        assertThat(schema.path("required")).map(JsonNode::asText).containsExactlyInAnyOrderElementsOf(keys);
     }
 
     @Test
@@ -270,6 +335,8 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
 
         mvc.perform(get(RECEIPT_PATH, orderId)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("C002"));
+        mvc.perform(get(RECEIPT_PATH, "not-an-order-id").header(HttpHeaders.AUTHORIZATION, customerAuth))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("C001"));
         receipt(orderId, staff).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("C003"));
         receipt(orderId, customerToken(otherId)).andExpect(status().isNotFound())
