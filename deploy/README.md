@@ -102,6 +102,36 @@ SNS 주제 `ormo-dev-alerts`를 구독한 메일로 간다. 받는 사람 추가
 echo '*/5 * * * * root /opt/ormo/Backend/deploy/healthcheck.sh >> /var/log/ormo-health.log 2>&1' | sudo tee /etc/cron.d/ormo-health
 ```
 
+## 푸시 알림 설정
+
+값을 Parameter Store에 넣고 다시 배포하면 켜진다. 없으면 발송하지 않고 서버는 그대로 뜬다.
+
+**고객 Android(FCM)** — 구글 서비스 계정 키를 쓰지 않는다. EC2 역할(`ormo-api-ec2`)로 구글에 인증한다(Workload Identity Federation).
+
+| Parameter Store | 값 |
+|---|---|
+| `/ormo/dev/FCM_PROJECT_ID` | Firebase 프로젝트 ID |
+| `/ormo/dev/GOOGLE_CREDENTIAL_CONFIG` | 구글이 내려준 자격 증명 설정 JSON(`"type": "external_account"`). 비밀값이 없다 |
+
+구글 쪽에서 먼저 할 일(Firebase 프로젝트 권한자):
+
+1. Workload Identity 풀과 AWS 공급자를 만든다(AWS 계정 ID 지정).
+2. `ormo-api-ec2` 역할만 허용하고, FCM 발송 권한(`cloudmessaging.messages.create`)이 있는 서비스 계정을 빌려 쓸 수 있게 한다.
+3. 자격 증명 설정 파일을 내려받는다. 서버가 IMDSv2만 받으므로 IMDSv2용으로 만든다(`gcloud iam workload-identity-pools create-cred-config … --aws --enable-imdsv2`).
+
+`deploy.sh`는 이 JSON을 `deploy/google/credentials.json`에 쓰고 컨테이너의 `GOOGLE_APPLICATION_CREDENTIALS`로 연결한다. 서비스 계정 키(`private_key`가 든 JSON)를 넣으면 받지 않고 경고만 남긴다.
+
+**고객 iOS(APNs)**
+
+| Parameter Store | 값 |
+|---|---|
+| `/ormo/dev/APNS_ENABLED` | `true`면 켠다 |
+| `/ormo/dev/APNS_KEY_ID` · `APNS_TEAM_ID` | Apple 개발자 계정의 키 ID · 팀 ID |
+| `/ormo/dev/APNS_TOPIC` | 앱 번들 ID |
+| `/ormo/dev/APNS_PRIVATE_KEY` | `.p8` 파일 내용 그대로. **SecureString**으로 넣는다 |
+
+네 값 중 하나라도 비면 `APNS_ENABLED=true`여도 끈 채로 올리고 배포 로그에 경고를 남긴다.
+
 ## 로그와 접속기록
 
 개인정보 처리방침 제9조(접속기록 보관·점검)에 맞춘 구성이다.

@@ -38,6 +38,33 @@ main() {
   SHA=$(git rev-parse --short HEAD)
   PREV=$(cat .current-tag 2>/dev/null || echo "")
 
+  # 고객 Android 푸시(FCM): 키 파일 없이 EC2 역할로 구글에 인증한다(Workload Identity Federation).
+  # /ormo/dev/GOOGLE_CREDENTIAL_CONFIG 에 구글이 내려준 자격 증명 설정(JSON, 비밀값 없음)을 넣으면 컨테이너에 연결한다.
+  # 서비스 계정 키(private_key가 든 JSON)는 받지 않는다.
+  mkdir -p google && chmod 755 google
+  rm -f google/credentials.json
+  GOOGLE_CREDENTIALS_PATH=""
+  GOOGLE_CONFIG=$(opt GOOGLE_CREDENTIAL_CONFIG "")
+  if [ -n "$GOOGLE_CONFIG" ]; then
+    if printf '%s' "$GOOGLE_CONFIG" | python3 -c 'import sys,json; c=json.load(sys.stdin); sys.exit(0 if c.get("type")=="external_account" and "private_key" not in c else 1)' 2>/dev/null; then
+      printf '%s' "$GOOGLE_CONFIG" > google/credentials.json && chmod 644 google/credentials.json
+      GOOGLE_CREDENTIALS_PATH=/etc/google/credentials.json
+    else
+      echo "[deploy] GOOGLE_CREDENTIAL_CONFIG 가 external_account 설정이 아니다. 구글 인증 없이 올린다(FCM 발송 안 됨)." >&2
+    fi
+  fi
+  # iOS 푸시(APNs): 네 값이 다 있을 때만 켠다. 하나라도 비면 서버가 뜨지 못하므로 끈 채로 올린다.
+  APNS_KEY_ID=$(opt APNS_KEY_ID "")
+  APNS_TEAM_ID=$(opt APNS_TEAM_ID "")
+  APNS_TOPIC=$(opt APNS_TOPIC "")
+  # .p8 내용 그대로 넣어도 된다 — 머리말 줄과 줄바꿈을 떼고 한 줄로 만든다.
+  APNS_PRIVATE_KEY=$(opt APNS_PRIVATE_KEY "" | sed '/-----/d' | tr -d ' \t\r\n')
+  APNS_ENABLED=$(opt APNS_ENABLED false)
+  if [ "$APNS_ENABLED" = true ] && { [ -z "$APNS_KEY_ID" ] || [ -z "$APNS_TEAM_ID" ] || [ -z "$APNS_TOPIC" ] || [ -z "$APNS_PRIVATE_KEY" ]; }; then
+    echo "[deploy] APNS_ENABLED=true 인데 APNS_KEY_ID · APNS_TEAM_ID · APNS_TOPIC · APNS_PRIVATE_KEY 중 빈 값이 있다. APNs를 끈 채로 올린다." >&2
+    APNS_ENABLED=false
+  fi
+
   umask 077
   cat > .env <<ENV
 IMAGE_TAG=$SHA
@@ -56,6 +83,13 @@ APP_REVIEW_ENABLED=$(opt APP_REVIEW_ENABLED false)
 APP_REVIEW_PORTONE_STORE_ID=$(opt APP_REVIEW_PORTONE_STORE_ID "")
 APP_REVIEW_PORTONE_CHANNEL_KEY=$(opt APP_REVIEW_PORTONE_CHANNEL_KEY "")
 APP_REVIEW_PORTONE_PROOF_PAYMENT_ID=$(opt APP_REVIEW_PORTONE_PROOF_PAYMENT_ID "")
+FCM_PROJECT_ID=$(opt FCM_PROJECT_ID "")
+GOOGLE_APPLICATION_CREDENTIALS=$GOOGLE_CREDENTIALS_PATH
+APNS_ENABLED=$APNS_ENABLED
+APNS_KEY_ID=$APNS_KEY_ID
+APNS_TEAM_ID=$APNS_TEAM_ID
+APNS_TOPIC=$APNS_TOPIC
+APNS_PRIVATE_KEY=$APNS_PRIVATE_KEY
 APP_MAINTENANCE_ACTIVE=$(opt APP_MAINTENANCE_ACTIVE false)
 APP_MAINTENANCE_MESSAGE='$(opt APP_MAINTENANCE_MESSAGE "" | tr -d "'")'
 APP_MAINTENANCE_ENDS_AT=$(opt APP_MAINTENANCE_ENDS_AT "")

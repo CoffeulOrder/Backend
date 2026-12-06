@@ -60,6 +60,15 @@ services:
       COFFEUL_APP_REVIEW_PORTONE_STORE_ID: ${APP_REVIEW_PORTONE_STORE_ID:-}
       COFFEUL_APP_REVIEW_PORTONE_CHANNEL_KEY: ${APP_REVIEW_PORTONE_CHANNEL_KEY:-}
       COFFEUL_APP_REVIEW_PORTONE_PROOF_PAYMENT_ID: ${APP_REVIEW_PORTONE_PROOF_PAYMENT_ID:-}
+      # 푸시 알림. 값은 Parameter Store /ormo/dev/FCM_* · GOOGLE_CREDENTIAL_CONFIG · APNS_* 에서 온다. 없으면 발송하지 않는다.
+      # FCM은 키 파일 없이 EC2 역할로 구글에 인증한다 — ./google/credentials.json 은 비밀값이 없는 설정 파일이다(deploy.sh가 만든다).
+      COFFEUL_NOTIFICATION_FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
+      COFFEUL_NOTIFICATION_APNS_ENABLED: ${APNS_ENABLED:-false}
+      COFFEUL_NOTIFICATION_APNS_KEY_ID: ${APNS_KEY_ID:-}
+      COFFEUL_NOTIFICATION_APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      COFFEUL_NOTIFICATION_APNS_TOPIC: ${APNS_TOPIC:-}
+      COFFEUL_NOTIFICATION_APNS_PRIVATE_KEY: ${APNS_PRIVATE_KEY:-}
       # 서비스 점검 · 앱 최소 버전(GET /api/v1/app/status). Parameter Store /ormo/dev/APP_* 에서 온다. 없으면 점검 아님 · 강제 업데이트 없음.
       APP_MAINTENANCE_ACTIVE: ${APP_MAINTENANCE_ACTIVE:-false}
       APP_MAINTENANCE_MESSAGE: ${APP_MAINTENANCE_MESSAGE:-}
@@ -70,6 +79,8 @@ services:
       APP_MIN_VERSION_STAFF_IOS: ${APP_MIN_VERSION_STAFF_IOS:-}
       SPRING_APPLICATION_JSON: '{"coffeul.dev.payment-flow-enabled":true}'
       JAVA_TOOL_OPTIONS: "-Xmx768m"
+    volumes:
+      - ./google:/etc/google:ro
     expose:
       - "8080"
     # 애플리케이션 로그는 CloudWatch에 90일 둔다.
