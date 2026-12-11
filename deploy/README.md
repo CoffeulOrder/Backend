@@ -11,6 +11,11 @@ EC2 한 대(`ORMO api`, t3.small, 서울)에 Caddy(HTTPS) · backend · MySQL 8.
 | 방화벽 | 80 · 443만 열려 있다. SSH는 닫혀 있다 |
 | 백업 | S3 `ormo-db-backup-<계정ID>/dev/`, 매일 04:30 KST, 30일 보관 |
 
+## 관리자 웹 연동 (CORS)
+
+브라우저에서 도는 관리자 웹은 허용한 출처에서만 API를 부를 수 있다. Parameter Store `/ormo/dev/ADMIN_WEB_ALLOWED_ORIGINS`에
+출처를 쉼표로 적고(예: `http://localhost:3000`) 다시 배포한다. 값이 없으면 닫혀 있다. 모바일 앱은 영향이 없다.
+
 ## 서버 접속
 
 SSH 키가 없다. AWS Systems Manager로 들어간다(IAM 권한 필요).
