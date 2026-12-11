@@ -20,7 +20,10 @@ public record OrderDetailResponse(Long orderId, String orderCode, String status,
     public record Store(Long storeId, String name) {
     }
 
-    public record Line(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
+    /** menuId · optionItemIds는 재주문용이다. optionItemIds는 options와 같은 순서이고, 영수증에는 담지 않는다. */
+    public record Line(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Long menuId,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<Long> optionItemIds) {
     }
 
     public record Timeline(OffsetDateTime placedAt, OffsetDateTime acceptedAt, OffsetDateTime makingAt,

@@ -103,7 +103,8 @@ public class OrderQueryService {
         return new ListResult(content, page, size, slice.hasNext());
     }
 
-    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
+    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount,
+                             Long menuId, List<Long> optionItemIds) {
     }
 
     public record Detail(Order order, String storeName, Long aheadCount, boolean cancelable, List<DetailLine> items,
@@ -174,15 +175,16 @@ public class OrderQueryService {
 
     private List<DetailLine> linesOf(Long orderId) {
         return orderLineRepository.findByOrderIdOrderByIdAsc(orderId).stream()
-                .map(line -> new DetailLine(line.getMenuNameSnapshot(), optionNamesOf(line.getId()),
-                        line.getUnitPrice(), line.getQuantity(), line.getLineAmount()))
+                .map(this::detailLineOf)
                 .toList();
     }
 
-    private List<String> optionNamesOf(Long orderLineId) {
-        return orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(orderLineId).stream()
-                .map(OrderLineOption::getOptionItemNameSnapshot)
-                .toList();
+    private DetailLine detailLineOf(OrderLine line) {
+        List<OrderLineOption> options = orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(line.getId());
+        return new DetailLine(line.getMenuNameSnapshot(),
+                options.stream().map(OrderLineOption::getOptionItemNameSnapshot).toList(),
+                line.getUnitPrice(), line.getQuantity(), line.getLineAmount(), line.getMenuItemId(),
+                options.stream().map(OrderLineOption::getOptionItemId).toList());
     }
 
     /** "아메리카노 외 1건" — OrderStaffBoardService · OrderCreateService의 orderName과 같은 규칙. */
