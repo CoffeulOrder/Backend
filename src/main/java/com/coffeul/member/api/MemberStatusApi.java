@@ -4,4 +4,7 @@ package com.coffeul.member.api;
 public interface MemberStatusApi {
 
     boolean isActive(Long memberId);
+
+    /** 등록과 탈퇴가 같은 회원에 대해 동시에 처리되지 않도록 현재 트랜잭션에서 잠근다. */
+    boolean isActiveForUpdate(Long memberId);
 }

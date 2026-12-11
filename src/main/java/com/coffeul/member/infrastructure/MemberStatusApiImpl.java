@@ -3,6 +3,8 @@ package com.coffeul.member.infrastructure;
 import com.coffeul.member.api.MemberStatusApi;
 import com.coffeul.member.domain.Member;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class MemberStatusApiImpl implements MemberStatusApi {
@@ -16,5 +18,11 @@ public class MemberStatusApiImpl implements MemberStatusApi {
     @Override
     public boolean isActive(Long memberId) {
         return memberRepository.findById(memberId).map(Member::isActive).orElse(false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean isActiveForUpdate(Long memberId) {
+        return memberRepository.findByIdForUpdate(memberId).map(Member::isActive).orElse(false);
     }
 }
