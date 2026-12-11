@@ -1,9 +1,10 @@
 -- 로컬 개발 전용 가짜 데이터. docker-compose.yml의 dev-seed 서비스만 실행한다 (Flyway 마이그레이션이 아님).
 -- 상호·사업자번호·주소·연락처는 전부 가짜이고, 진짜 사업자 정보(Q3)가 나오면 그건 운영 DB에 따로 넣는다.
--- 아래 세 계정의 비밀번호는 모두 'dev-password-1234' (bcrypt 해시). 운영 DB에는 절대 넣지 않는다.
+-- 아래 계정들의 비밀번호는 모두 'dev-password-1234' (bcrypt 해시). 운영 DB에는 절대 넣지 않는다.
 --   고객   dev-member@g.eulji.ac.kr   (POST /api/v1/auth/login)
 --   사장님 dev-owner                  (POST /api/v1/auth/staff/login) — 두 매장 전체 접근
 --   직원   dev-staff                  (POST /api/v1/auth/staff/login) — 범석관점만 배정
+--   관리자 dev-admin                  (POST /api/v1/auth/staff/login) — 관리자 웹 연동용. 사업자 소속 없음
 
 START TRANSACTION;
 
@@ -35,6 +36,9 @@ INSERT INTO `staff_account` (`merchant_id`, `role`, `login_id`, `password_hash`,
   (@merchant_id, 'STAFF', 'dev-staff', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 직원');
 SET @staff_id = LAST_INSERT_ID();
 INSERT INTO `staff_store` (`staff_account_id`, `store_id`) VALUES (@staff_id, @store_1);
+
+INSERT INTO `staff_account` (`merchant_id`, `role`, `login_id`, `password_hash`, `name`) VALUES
+  (NULL, 'ADMIN', 'dev-admin', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 관리자');
 
 INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`)
 VALUES (@school_id, 'dev-member@g.eulji.ac.kr', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 회원');

@@ -40,6 +40,8 @@ services:
       # dev 전용 가짜 결제 확정. dev + 명시적 활성화 + fake 게이트웨이가 모두 필요하다.
       SPRING_APPLICATION_JSON: '{"coffeul.dev.payment-flow-enabled":true}'
       MAIL_PROVIDER: log
+      # 로컬에서 띄운 관리자 웹(Next.js 기본 포트)이 이 서버를 부를 수 있게 한다.
+      ADMIN_WEB_ALLOWED_ORIGINS: ${ADMIN_WEB_ALLOWED_ORIGINS:-http://localhost:3000}
     ports:
       - "8080:8080"
 
