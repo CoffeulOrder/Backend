@@ -9,6 +9,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.DynamicUpdate;
 
+import java.math.BigDecimal;
+
 /** schema.sql `store` 테이블 매핑. */
 @Entity
 @Table(name = "store")
@@ -34,6 +36,12 @@ public class Store {
 
     @Column(name = "location")
     private String location;
+
+    @Column(name = "latitude", precision = 10, scale = 7)
+    private BigDecimal latitude;
+
+    @Column(name = "longitude", precision = 10, scale = 7)
+    private BigDecimal longitude;
 
     @Column(name = "status", nullable = false, length = 10)
     private String status;
@@ -68,6 +76,14 @@ public class Store {
 
     public String getLocation() {
         return location;
+    }
+
+    public BigDecimal getLatitude() {
+        return latitude;
+    }
+
+    public BigDecimal getLongitude() {
+        return longitude;
     }
 
     public String getStatus() {

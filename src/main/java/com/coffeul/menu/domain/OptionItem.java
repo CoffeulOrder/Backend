@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
+
 /** schema.sql `option_item` 테이블 매핑. */
 @Entity
 @Table(name = "option_item")
@@ -30,6 +32,9 @@ public class OptionItem {
 
     @Column(name = "is_sold_out", nullable = false)
     private boolean soldOut;
+
+    @Column(name = "sold_out_until")
+    private Instant soldOutUntil;
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
@@ -57,12 +62,13 @@ public class OptionItem {
         return isDefault;
     }
 
-    public boolean isSoldOut() {
-        return soldOut;
+    public boolean isSoldOut(Instant now) {
+        return soldOut && (soldOutUntil == null || now.isBefore(soldOutUntil));
     }
 
-    public void changeSoldOut(boolean soldOut) {
+    public void changeSoldOut(boolean soldOut, Instant soldOutUntil) {
         this.soldOut = soldOut;
+        this.soldOutUntil = soldOut ? soldOutUntil : null;
     }
 
     public int getSortOrder() {

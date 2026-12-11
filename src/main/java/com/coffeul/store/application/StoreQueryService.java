@@ -2,6 +2,7 @@ package com.coffeul.store.application;
 
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.common.error.BusinessException;
+import com.coffeul.store.api.StoreBusinessHoursPort;
 import com.coffeul.store.api.StoreErrorCode;
 import com.coffeul.store.api.StoreQueryApi;
 import com.coffeul.store.domain.Merchant;
@@ -16,11 +17,17 @@ import com.coffeul.store.infrastructure.StoreRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.TemporalAdjusters;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /** MS-5(매장 목록) · MS-6(매장 상세) · MS-7(내가 관리하는 매장) 조회 전용. */
 @Service
-public class StoreQueryService {
+public class StoreQueryService implements StoreBusinessHoursPort {
 
     private final StoreRepository storeRepository;
     private final StoreBusinessHourRepository storeBusinessHourRepository;
@@ -84,6 +91,16 @@ public class StoreQueryService {
         };
         return stores.stream().filter(store -> !store.isAppReview())
                 .map(store -> new StaffStoreItem(store, schoolNameOf(store.getSchoolId()))).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<LocalDateTime> findNextOpening(Long storeId, LocalDate afterDate) {
+        return storeBusinessHourRepository.findByIdStoreIdOrderByIdDayOfWeek(storeId).stream()
+                .filter(hour -> !hour.isClosed() && hour.getOpenTime() != null)
+                .map(hour -> afterDate.with(TemporalAdjusters.next(DayOfWeek.of(hour.getDayOfWeek())))
+                        .atTime(hour.getOpenTime()))
+                .min(Comparator.naturalOrder());
     }
 
     private String schoolNameOf(Long schoolId) {
