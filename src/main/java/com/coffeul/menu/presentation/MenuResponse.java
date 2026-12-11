@@ -10,6 +10,7 @@ public record MenuResponse(
         boolean soldOut,
         boolean isNew,
         boolean isEvent,
-        boolean hasOptions
+        boolean hasOptions,
+        boolean isPopular
 ) {
 }

@@ -34,7 +34,7 @@ class PaymentStaffRefundGatewayTest {
 
     private static final String KEY = "staff-refund-persisted-key-12345";
     private static final Payment PAYMENT = new Payment(1L, 2L, "INICIS_V2", "payment-test", "tx-test",
-            "store-test", "channel-test", 10000, "APPROVED");
+            "store-test", "channel-test", 10000, "APPROVED", false, "CARD");
     private static final PortOnePaymentClient.CancellationPayment ORIGINAL =
             new PortOnePaymentClient.CancellationPayment("payment-test", "tx-test", "store-test", "channel-test", 10000);
 
@@ -114,5 +114,39 @@ class PaymentStaffRefundGatewayTest {
         assertThat(gateway.cancel(claim)).isTrue();
         verify(client).cancelFullPayment(ORIGINAL, KEY, "ADMIN", "매장 거절");
         verify(client, never()).cancelAmount(any(), anyString(), anyInt(), anyInt());
+    }
+
+    /** app_review=true였던 과거 실출금 심사 주문(카드 승인)은 로컬 보상이 아니라 기존 PG 취소를 반드시 호출해야 한다. */
+    @Test
+    void legacyRealChargedAppReviewPaymentStillCallsThePgInsteadOfSkippingCancellation() {
+        Payment realChargedAppReviewPayment = new Payment(1L, 2L, "INICIS_V2", "payment-test", "tx-test",
+                "store-test", "channel-test", 10000, "APPROVED", true, "CARD");
+        Claim claim = new Claim(3L, realChargedAppReviewPayment, 10000, KEY, 1, "STAFF", "매장 거절");
+        when(client.cancelFullPayment(ORIGINAL, KEY, "ADMIN", "매장 거절")).thenReturn(true);
+
+        assertThat(gateway.cancel(claim)).isTrue();
+        verify(client).cancelFullPayment(ORIGINAL, KEY, "ADMIN", "매장 거절");
+    }
+
+    @Test
+    void locallyApprovedAppReviewPaymentSkipsThePgWithoutCallingTheClient() {
+        Payment locallyApprovedPayment = new Payment(1L, 2L, "INICIS_V2", "payment-test", "APP_REVIEW-payment-test",
+                "store-test", "channel-test", 10000, "APPROVED", true, "APP_REVIEW");
+        Claim claim = new Claim(3L, locallyApprovedPayment, 10000, KEY, 1, "STAFF", "매장 거절");
+
+        assertThat(gateway.cancel(claim)).isTrue();
+        verifyNoInteractions(client);
+    }
+
+    /** 로컬 취소는 심사 표시(app_review)와 로컬 승인 수단이 둘 다 있어야 한다. */
+    @Test
+    void nonReviewPaymentIsNeverCancelledLocallyEvenIfItsMethodLooksLocal() {
+        Payment ordinary = new Payment(1L, 2L, "INICIS_V2", "payment-test", "tx-test",
+                "store-test", "channel-test", 10000, "APPROVED", false, "APP_REVIEW");
+        Claim claim = new Claim(3L, ordinary, 10000, KEY, 1, "STAFF", "매장 거절");
+        when(client.cancelFullPayment(ORIGINAL, KEY, "ADMIN", "매장 거절")).thenReturn(true);
+
+        assertThat(gateway.cancel(claim)).isTrue();
+        verify(client).cancelFullPayment(ORIGINAL, KEY, "ADMIN", "매장 거절");
     }
 }

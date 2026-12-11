@@ -27,6 +27,9 @@ public class StoreAccessPolicyImpl implements StoreAccessPolicy {
     @Override
     @Transactional(readOnly = true)
     public void check(AuthUser authUser, Long storeId) {
+        if (storeRepository.existsByIdAndAppReviewTrue(storeId)) {
+            throw new BusinessException(StoreErrorCode.NOT_FOUND);
+        }
         switch (authUser.role()) {
             case ADMIN -> {
                 // 운영자는 매장 소속과 무관하게 통과.

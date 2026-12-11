@@ -78,11 +78,13 @@ public class StaffCredentialPortImpl implements StaffCredentialPort {
             }
             default -> List.of();
         };
-        return stores.stream().map(s -> new StaffStoreSummary(s.getId(), s.getName(), s.getStatus())).toList();
+        return stores.stream().filter(store -> !store.isAppReview())
+                .map(s -> new StaffStoreSummary(s.getId(), s.getName(), s.getStatus())).toList();
     }
 
     private StaffCredential toCredential(StaffAccount staff) {
         return new StaffCredential(staff.getId(), staff.getRole(), staff.getMerchantId(), staff.getName(),
-                staff.getPasswordHash(), staff.isActive(), staff.getFailedLoginCount(), staff.getLockedUntil());
+                staff.getPasswordHash(), staff.isActive(), staff.getFailedLoginCount(), staff.getLockedUntil(),
+                staff.isPasswordTemporary());
     }
 }

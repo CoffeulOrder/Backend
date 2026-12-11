@@ -29,6 +29,8 @@ public class JwtAccessTokenService {
     private static final String CLAIM_ROLE = "role";
     private static final String CLAIM_SCHOOL = "sch";
     private static final String CLAIM_MERCHANT = "mer";
+    private static final String CLAIM_APP_REVIEW = "review";
+    private static final String CLAIM_SESSION_FAMILY = "sid";
 
     private final SecretKey key;
     private final Duration ttl;
@@ -44,6 +46,10 @@ public class JwtAccessTokenService {
     }
 
     public String encode(AuthUser user, Instant now) {
+        return encode(user, now, null);
+    }
+
+    String encode(AuthUser user, Instant now, String sessionFamilyId) {
         var builder = Jwts.builder()
                 .subject(String.valueOf(user.id()))
                 .claim(CLAIM_TYPE, user.type().name())
@@ -56,12 +62,18 @@ public class JwtAccessTokenService {
         if (user.merchantId() != null) {
             builder.claim(CLAIM_MERCHANT, user.merchantId());
         }
+        if (user.type() == AuthUser.SubjectType.MEMBER && user.appReview()) {
+            builder.claim(CLAIM_APP_REVIEW, true);
+        }
+        if (sessionFamilyId != null) {
+            builder.claim(CLAIM_SESSION_FAMILY, sessionFamilyId);
+        }
         return builder.signWith(key).compact();
     }
 
     private Instant expirationOf(AuthUser user, Instant now) {
         Instant expiration = now.plus(ttl);
-        if (user.type() == AuthUser.SubjectType.MEMBER) {
+        if (user.type() == AuthUser.SubjectType.MEMBER && !user.appReview()) {
             Instant termEnd = StudentTerm.at(now).endsAt();
             if (termEnd.isBefore(expiration)) {
                 return termEnd;
@@ -82,7 +94,8 @@ public class JwtAccessTokenService {
         if (expiration == null) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        return new AuthenticatedAccess(userFrom(claims), expiration.toInstant());
+        return new AuthenticatedAccess(userFrom(claims), expiration.toInstant(),
+                claims.get(CLAIM_SESSION_FAMILY, String.class));
     }
 
     private Claims verifiedClaims(String token) {
@@ -98,14 +111,16 @@ public class JwtAccessTokenService {
             Long id = Long.valueOf(claims.getSubject());
             AuthUser.SubjectType type = AuthUser.SubjectType.valueOf(claims.get(CLAIM_TYPE, String.class));
             Date issuedAt = claims.getIssuedAt();
-            if (type == AuthUser.SubjectType.MEMBER
+            boolean review = type == AuthUser.SubjectType.MEMBER
+                    && Boolean.TRUE.equals(claims.get(CLAIM_APP_REVIEW, Boolean.class));
+            if (type == AuthUser.SubjectType.MEMBER && !review
                     && (issuedAt == null || !StudentTerm.at(Instant.now()).contains(issuedAt.toInstant()))) {
                 throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
             }
             AuthUser.Role role = AuthUser.Role.valueOf(claims.get(CLAIM_ROLE, String.class));
             Long schoolId = claims.get(CLAIM_SCHOOL, Long.class);
             Long merchantId = claims.get(CLAIM_MERCHANT, Long.class);
-            return new AuthUser(id, type, role, schoolId, merchantId);
+            return new AuthUser(id, type, role, schoolId, merchantId, review);
         } catch (JwtException | IllegalArgumentException e) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }

@@ -53,7 +53,7 @@ public class PasswordChangeService {
 
         String newPasswordHash = passwordEncoder.encode(newPassword);
         Instant now = Instant.now();
-        if (!StudentTerm.at(now).contains(member.getStudentVerifiedAt())) {
+        if (!member.isAppReview() && !StudentTerm.at(now).contains(member.getStudentVerifiedAt())) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
         member.changePassword(newPasswordHash);
@@ -61,6 +61,6 @@ public class PasswordChangeService {
         // 기존 refresh 계열을 모두 폐기하고 현재 요청에만 새 계열을 발급한다.
         refreshTokenRevoker.revokeAllForMember(member.getId());
         return tokenIssuer.issue(new AuthUser(member.getId(), AuthUser.SubjectType.MEMBER,
-                AuthUser.Role.CUSTOMER, member.getSchoolId(), null), now);
+                AuthUser.Role.CUSTOMER, member.getSchoolId(), null, member.isAppReview()), now);
     }
 }

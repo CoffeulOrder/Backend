@@ -35,13 +35,13 @@ public class StaffMenuController {
     public ApiResponse<MenuSoldOutResponse> menuSoldOut(AuthUser staff, @PathVariable Long storeId,
             @PathVariable Long menuId, @Valid @RequestBody SoldOutRequest request) {
         var menu = service.changeMenuSoldOut(staff, storeId, menuId, request.soldOut());
-        return ApiResponse.success("품절 상태를 변경했어요.", new MenuSoldOutResponse(menu.getId(), menu.isSoldOut()));
+        return ApiResponse.success("품절 상태를 변경했어요.", new MenuSoldOutResponse(menu.getId(), request.soldOut()));
     }
 
     @PatchMapping("/api/v1/staff/stores/{storeId}/option-items/{optionItemId}/sold-out")
     public ApiResponse<OptionSoldOutResponse> optionSoldOut(AuthUser staff, @PathVariable Long storeId,
             @PathVariable Long optionItemId, @Valid @RequestBody SoldOutRequest request) {
         var option = service.changeOptionSoldOut(staff, storeId, optionItemId, request.soldOut());
-        return ApiResponse.success("품절 상태를 변경했어요.", new OptionSoldOutResponse(option.getId(), option.isSoldOut()));
+        return ApiResponse.success("품절 상태를 변경했어요.", new OptionSoldOutResponse(option.getId(), request.soldOut()));
     }
 }

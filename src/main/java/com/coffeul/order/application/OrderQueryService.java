@@ -1,6 +1,7 @@
 package com.coffeul.order.application;
 
 import com.coffeul.common.error.BusinessException;
+import com.coffeul.member.api.MemberStatusApi;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderLine;
 import com.coffeul.order.domain.OrderLineOption;
@@ -8,6 +9,8 @@ import com.coffeul.order.infrastructure.OrderLineOptionRepository;
 import com.coffeul.order.infrastructure.OrderLineRepository;
 import com.coffeul.order.infrastructure.OrderRepository;
 import com.coffeul.payment.api.PaymentCancellationApi;
+import com.coffeul.payment.api.PaymentErrorCode;
+import com.coffeul.payment.api.PaymentStatusApi;
 import com.coffeul.store.api.StoreQueryApi;
 import com.coffeul.store.api.StoreView;
 import org.springframework.beans.factory.ObjectProvider;
@@ -49,23 +52,28 @@ public class OrderQueryService {
     private final OrderLineOptionRepository orderLineOptionRepository;
     private final StoreQueryApi storeQueryApi;
     private final PaymentCancellationApi cancellations;
+    private final PaymentStatusApi paymentStatuses;
+    private final MemberStatusApi members;
     private final Clock clock;
 
     public OrderQueryService(OrderRepository orderRepository,
                               OrderLineRepository orderLineRepository,
                               OrderLineOptionRepository orderLineOptionRepository,
                               StoreQueryApi storeQueryApi, PaymentCancellationApi cancellations,
+                              PaymentStatusApi paymentStatuses, MemberStatusApi members,
                               ObjectProvider<Clock> clocks) {
         this.orderRepository = orderRepository;
         this.orderLineRepository = orderLineRepository;
         this.orderLineOptionRepository = orderLineOptionRepository;
         this.storeQueryApi = storeQueryApi;
         this.cancellations = cancellations;
+        this.paymentStatuses = paymentStatuses;
+        this.members = members;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
     public record ListItem(Long orderId, String orderCode, String storeName, String status, Short pickupNo,
-                            String itemSummary, int totalAmount, Instant placedAt) {
+                            String itemSummary, int totalAmount, Instant placedAt, boolean appReview) {
     }
 
     public record ListResult(List<ListItem> content, int page, int size, boolean hasNext) {
@@ -90,16 +98,21 @@ public class OrderQueryService {
                 .map(order -> new ListItem(order.getId(), order.getOrderCode(),
                         storeNames.computeIfAbsent(order.getStoreId(), this::storeNameOf),
                         order.getStatus(), order.getPickupNo(), itemSummaryOf(order.getId()),
-                        order.getTotalAmount(), order.getPlacedAt()))
+                        order.getTotalAmount(), order.getPlacedAt(), order.isAppReview()))
                 .toList();
         return new ListResult(content, page, size, slice.hasNext());
     }
 
-    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
+    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount,
+                             Long menuId, List<Long> optionItemIds) {
     }
 
     public record Detail(Order order, String storeName, Long aheadCount, boolean cancelable, List<DetailLine> items,
                          String refundStatus, PaymentCancellationApi.RefundSummary refund) {
+    }
+
+    public record Receipt(Order order, StoreQueryApi.ReceiptStore store, List<DetailLine> items,
+                          PaymentStatusApi.ReceiptApproval payment, int refundedAmount, String refundStatus) {
     }
 
     public record AheadCountTarget(Long orderId, Long storeId, Instant placedAt, boolean waiting) {
@@ -128,6 +141,21 @@ public class OrderQueryService {
         return new Detail(order, storeNameOf(order.getStoreId()), aheadCount, cancelable, linesOf(order.getId()), refundStatus, refund);
     }
 
+    @Transactional(readOnly = true)
+    public Receipt receipt(Long memberId, Long orderId) {
+        if (!members.isActive(memberId)) {
+            throw new BusinessException(OrderErrorCode.MEMBER_NOT_USABLE);
+        }
+        Order order = findOwnOrder(memberId, orderId);
+        var payment = paymentStatuses.findApprovedForReceipt(orderId)
+                .orElseThrow(() -> new BusinessException(PaymentErrorCode.NOT_PAID));
+        var store = storeQueryApi.findReceiptStore(order.getStoreId())
+                .orElseThrow(() -> new IllegalStateException("주문이 가리키는 매장이 없다: storeId=" + order.getStoreId()));
+        var refund = cancellations.findSummary(orderId).orElse(null);
+        return new Receipt(order, store, linesOf(orderId), payment,
+                refund == null ? 0 : refund.refundedAmount(), refund == null ? null : refund.status());
+    }
+
     private Order findOwnOrder(Long memberId, Long orderId) {
         return orderRepository.findById(orderId)
                 .filter(order -> order.getMemberId().equals(memberId))
@@ -147,15 +175,16 @@ public class OrderQueryService {
 
     private List<DetailLine> linesOf(Long orderId) {
         return orderLineRepository.findByOrderIdOrderByIdAsc(orderId).stream()
-                .map(line -> new DetailLine(line.getMenuNameSnapshot(), optionNamesOf(line.getId()),
-                        line.getUnitPrice(), line.getQuantity(), line.getLineAmount()))
+                .map(this::detailLineOf)
                 .toList();
     }
 
-    private List<String> optionNamesOf(Long orderLineId) {
-        return orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(orderLineId).stream()
-                .map(OrderLineOption::getOptionItemNameSnapshot)
-                .toList();
+    private DetailLine detailLineOf(OrderLine line) {
+        List<OrderLineOption> options = orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(line.getId());
+        return new DetailLine(line.getMenuNameSnapshot(),
+                options.stream().map(OrderLineOption::getOptionItemNameSnapshot).toList(),
+                line.getUnitPrice(), line.getQuantity(), line.getLineAmount(), line.getMenuItemId(),
+                options.stream().map(OrderLineOption::getOptionItemId).toList());
     }
 
     /** "아메리카노 외 1건" — OrderStaffBoardService · OrderCreateService의 orderName과 같은 규칙. */

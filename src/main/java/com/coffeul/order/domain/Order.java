@@ -95,6 +95,12 @@ public class Order {
     @Column(name = "request_deadline_at")
     private Instant requestDeadlineAt;
 
+    @Column(name = "app_review", nullable = false, updatable = false)
+    private boolean appReview;
+
+    @Column(name = "app_review_next_at")
+    private Instant appReviewNextAt;
+
     @Column(name = "accepted_at")
     private Instant acceptedAt;
 
@@ -333,11 +339,36 @@ public class Order {
         acceptedAt = now;
     }
 
+    public void markForAppReview() {
+        requireStatus(STATUS_PENDING_PAYMENT);
+        appReview = true;
+    }
+
+    public boolean isAppReview() {
+        return appReview;
+    }
+
+    public Instant getAppReviewNextAt() {
+        return appReviewNextAt;
+    }
+
+    public void scheduleAppReviewStep(Instant now) {
+        if (!appReview) return;
+        appReviewNextAt = switch (status) {
+            case STATUS_REQUESTED -> now.plusSeconds(30);
+            case STATUS_ACCEPTED -> now.plusSeconds(20);
+            case STATUS_MAKING -> now.plusSeconds(30);
+            case STATUS_READY -> now.plusSeconds(60);
+            default -> null;
+        };
+    }
+
     /** MS-19 고객 취소: 매장이 수락하기 전 REQUESTED에서만 취소한다. */
     public void cancel(Instant now) {
         requireOpenRequest(now);
         status = STATUS_CANCELED;
         canceledAt = now;
+        appReviewNextAt = null;
     }
 
     public boolean isRequestTimeoutDue(Instant now) {

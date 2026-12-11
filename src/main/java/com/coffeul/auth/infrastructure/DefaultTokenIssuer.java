@@ -46,9 +46,10 @@ public class DefaultTokenIssuer implements TokenIssuer {
     }
 
     private TokenPair issueInternal(AuthUser user, String familyId, Instant now) {
-        String accessToken = jwtAccessTokenService.encode(user, now);
+        String accessToken = jwtAccessTokenService.encode(user, now,
+                user.type() == AuthUser.SubjectType.MEMBER ? familyId : null);
         String refreshTokenPlain = RefreshTokenGenerator.generate();
-        Instant refreshExpiry = user.type() == AuthUser.SubjectType.MEMBER
+        Instant refreshExpiry = user.type() == AuthUser.SubjectType.MEMBER && !user.appReview()
                 ? StudentTerm.at(now).endsAt() : now.plus(staffRefreshDays, ChronoUnit.DAYS);
 
         RefreshToken token = RefreshToken.issue(user.type().name(), user.id(),

@@ -28,6 +28,7 @@ import java.util.Map;
 
 @Service
 class OrderPaymentPlacement {
+    private static final long APP_REVIEW_REQUEST_TIMEOUT_SECONDS = 180;
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository histories;
     private final OrderDailyCounterRepository counters;
@@ -80,8 +81,10 @@ class OrderPaymentPlacement {
     void place(Order order, Instant now, String reason) {
         Instant placedAt = now.truncatedTo(ChronoUnit.MICROS);
         LocalDate businessDate = LocalDate.ofInstant(placedAt, businessZone);
-        Instant requestDeadlineAt = placedAt.plusSeconds(requestTimeoutPolicy.timeoutSeconds());
+        long timeoutSeconds = order.isAppReview() ? APP_REVIEW_REQUEST_TIMEOUT_SECONDS : requestTimeoutPolicy.timeoutSeconds();
+        Instant requestDeadlineAt = placedAt.plusSeconds(timeoutSeconds);
         order.place(placedAt, businessDate, counters.next(order.getStoreId(), businessDate), requestDeadlineAt);
+        order.scheduleAppReviewStep(placedAt);
         orders.save(order);
         histories.save(OrderStatusHistory.transitioned(order.getId(), Order.STATUS_PENDING_PAYMENT,
                 Order.STATUS_REQUESTED, "SYSTEM", null, reason));

@@ -7,6 +7,11 @@ import java.util.Optional;
 public interface PaymentStatusApi {
     Optional<Snapshot> findLatest(long orderId);
 
+    Optional<ReceiptApproval> findApprovedForReceipt(long orderId);
+
+    record ReceiptApproval(int amount, String method, String easyPayProvider, String maskedCardNumber,
+                           Integer installmentMonths, String approvalNumber, Instant approvedAt) { }
+
     record Snapshot(int attemptNo, String pgProvider, String pgOrderId, String status, int amount,
                     String method, Instant approvedAt, Instant canceledAt, Refund refund) { }
     record Refund(String status, int amount, Instant succeededAt, int refundedAmount, int pendingAmount,

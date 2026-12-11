@@ -29,7 +29,7 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(errorCode, message, null, data);
     }
 
-    private BusinessException(ErrorCode errorCode, String message, List<ApiResponse.FieldError> errors, Object data) {
+    protected BusinessException(ErrorCode errorCode, String message, List<ApiResponse.FieldError> errors, Object data) {
         super(message);
         this.errorCode = errorCode;
         this.errors = errors;

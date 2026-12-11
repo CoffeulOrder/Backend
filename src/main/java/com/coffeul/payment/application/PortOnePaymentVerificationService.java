@@ -60,7 +60,8 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         var state = payment.get();
         if (!attempt.paymentId().equals(state.paymentId()) || !attempt.storeId().equals(state.storeId())
                 || !attempt.channelKey().equals(state.channelKey()) || !"INICIS_V2".equals(state.provider())
-                || !"V2".equals(state.version()) || !"KRW".equals(state.currency())) {
+                || !"V2".equals(state.version()) || !"KRW".equals(state.currency())
+                || (attempt.appReview() && !"TEST".equals(state.channelType()))) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
         }
         if (attempt.amount() != state.totalAmount()) {
@@ -83,6 +84,15 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         }
     }
 
+    /** 심사용 결제는 생성 시점에 로컬로 즉시 승인되어 체크아웃을 다시 열 상태(READY/UNKNOWN)에 도달하지 않는다.
+     * 그런 상태에 도달한다면 실제 PG 체크아웃을 여는 대신 거부한다. */
+    @Override
+    public void requireCheckoutAvailable(Attempt attempt) {
+        if (attempt.appReview()) {
+            throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
+        }
+    }
+
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Attempt lockAttempt(Long orderId, String paymentId) {
@@ -102,7 +112,8 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         var payment = client.getPaidPayment(attempt.paymentId(), attempt.storeId());
         if (!attempt.paymentId().equals(payment.paymentId()) || !attempt.storeId().equals(payment.storeId())
                 || !attempt.channelKey().equals(payment.channelKey()) || !"KRW".equals(payment.currency())
-                || !"V2".equals(payment.version()) || !PortOnePaymentRepository.PROVIDER.equals(payment.provider())) {
+                || !"V2".equals(payment.version()) || !PortOnePaymentRepository.PROVIDER.equals(payment.provider())
+                || (attempt.appReview() && !"TEST".equals(payment.channelType()))) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
         }
         if (attempt.amount() != payment.totalAmount()) {
@@ -111,14 +122,14 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         if (payment.transactionId().length() > 200 || (payment.method() != null && payment.method().length() > 30)) {
             throw new BusinessException(PaymentErrorCode.LOOKUP_UNAVAILABLE);
         }
-        return new Approval(payment.transactionId(), payment.method(), payment.paidAt());
+        return new Approval(payment.transactionId(), payment.method(), payment.paidAt(), payment.receiptMetadata());
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordApproval(Attempt attempt, Approval approval) {
         try {
-            if (repository.approve(attempt.id(), approval.transactionId(), approval.method(), approval.paidAt()) != 1) {
+            if (repository.approve(attempt.id(), approval) != 1) {
                 throw new BusinessException(PaymentErrorCode.INVALID_STATE);
             }
         } catch (DuplicateKeyException e) {

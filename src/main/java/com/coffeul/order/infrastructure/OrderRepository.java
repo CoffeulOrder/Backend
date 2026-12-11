@@ -42,6 +42,23 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o FROM Order o WHERE o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
 
+    interface ReviewCandidate {
+        Long getId();
+
+        Instant getAppReviewNextAt();
+    }
+
+    @Query("""
+            SELECT o.id AS id, o.appReviewNextAt AS appReviewNextAt FROM Order o
+            WHERE o.appReview = true AND o.appReviewNextAt <= :now
+                AND o.status IN ('REQUESTED', 'ACCEPTED', 'MAKING', 'READY')
+                AND (:afterTime IS NULL OR o.appReviewNextAt > :afterTime
+                    OR (o.appReviewNextAt = :afterTime AND o.id > :afterId))
+            ORDER BY o.appReviewNextAt, o.id
+            """)
+    List<ReviewCandidate> findDueAppReviewOrders(@Param("now") Instant now, @Param("afterTime") Instant afterTime,
+                                                @Param("afterId") Long afterId, Pageable pageable);
+
     List<Order> findTop100ByStatusAndExpiresAtLessThan(String status, Instant threshold);
 
     interface RequestTimeoutCandidate {

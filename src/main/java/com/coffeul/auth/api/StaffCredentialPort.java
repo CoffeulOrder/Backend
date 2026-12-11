@@ -23,8 +23,15 @@ public interface StaffCredentialPort {
     /** MS-2 응답의 stores 목록 — OWNER는 merchant 소유 매장 전체, STAFF는 staff_store, ADMIN은 빈 목록. */
     List<StaffStoreSummary> findAccessibleStores(Long staffId);
 
+    /** passwordTemporary: 초기화로 받은 임시 비밀번호를 아직 바꾸지 않았다 (B10). */
     record StaffCredential(Long staffId, String role, Long merchantId, String name, String passwordHash,
-                            boolean active, int failedLoginCount, Instant lockedUntil) {
+                            boolean active, int failedLoginCount, Instant lockedUntil, boolean passwordTemporary) {
+
+        /** 임시 비밀번호가 아닌 계정. B10 이전에 쓰던 모양을 그대로 받는다. */
+        public StaffCredential(Long staffId, String role, Long merchantId, String name, String passwordHash,
+                               boolean active, int failedLoginCount, Instant lockedUntil) {
+            this(staffId, role, merchantId, name, passwordHash, active, failedLoginCount, lockedUntil, false);
+        }
     }
 
     record StaffStoreSummary(Long storeId, String name, String status) {

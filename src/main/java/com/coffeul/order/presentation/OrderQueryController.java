@@ -8,6 +8,7 @@ import com.coffeul.common.response.ApiResponse;
 import com.coffeul.order.application.OrderQueryService;
 import com.coffeul.order.application.OrderQueryService.ListFilter;
 import com.coffeul.order.domain.Order;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.CacheControl;
@@ -56,7 +57,8 @@ public class OrderQueryController {
         OrderQueryService.ListResult result = orderQueryService.listMine(memberId, page, size, parseFilter(filter));
         List<OrderListResponse.Item> content = result.content().stream()
                 .map(item -> new OrderListResponse.Item(item.orderId(), item.orderCode(), item.storeName(),
-                        item.status(), item.pickupNo(), item.itemSummary(), item.totalAmount(), toKst(item.placedAt())))
+                        item.status(), item.pickupNo(), item.itemSummary(), item.totalAmount(), toKst(item.placedAt()),
+                        item.appReview()))
                 .toList();
         return ApiResponse.success("주문 내역을 불러왔어요.",
                 new OrderListResponse(content, result.page(), result.size(), result.hasNext()));
@@ -69,7 +71,7 @@ public class OrderQueryController {
 
         List<OrderDetailResponse.Line> items = detail.items().stream()
                 .map(line -> new OrderDetailResponse.Line(line.menuName(), line.options(), line.unitPrice(),
-                        line.quantity(), line.lineAmount()))
+                        line.quantity(), line.lineAmount(), line.menuId(), line.optionItemIds()))
                 .toList();
         OrderDetailResponse.Timeline timeline = new OrderDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
@@ -84,7 +86,29 @@ public class OrderQueryController {
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
                 order.getFulfillmentType(), detail.refund(),
-                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
+                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null,
+                order.isAppReview()));
+    }
+
+    @Operation(summary = "본인 주문 영수증 조회",
+            description = "고객 Bearer 토큰이 필요합니다. 저장된 승인 내역과 주문 항목을 반환하며, 보관된 값이 없는 승인 정보는 null입니다.")
+    @GetMapping("/api/v1/orders/{orderId}/receipt")
+    public ResponseEntity<ApiResponse<OrderReceiptResponse>> receipt(@Parameter(hidden = true) AuthUser authUser,
+                                                                     @PathVariable Long orderId) {
+        var receipt = orderQueryService.receipt(customerId(authUser), orderId);
+        var order = receipt.order();
+        var payment = receipt.payment();
+        var store = new OrderDetailResponse.Store(receipt.store().storeId(), receipt.store().name());
+        var items = receipt.items().stream()
+                .map(line -> new OrderDetailResponse.Line(line.menuName(), line.options(), line.unitPrice(),
+                        line.quantity(), line.lineAmount(), null, null))
+                .toList();
+        var body = new OrderReceiptResponse(order.getId(), order.getOrderCode(), order.getStatus(), store,
+                order.getPickupNo(), receipt.store().seller(), items, order.getSubtotalAmount(), order.getDiscountAmount(),
+                payment.amount(), receipt.refundedAmount(), receipt.refundStatus(),
+                OrderReceiptResponse.Payment.from(payment, toKst(payment.approvedAt())));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success("영수증을 불러왔어요.", body));
     }
 
     @GetMapping(value = "/api/v1/orders/{orderId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

@@ -11,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -20,7 +23,12 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.InstantSource;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,8 +42,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ActiveProfiles("dev")
+@Import(StaffMenuIntegrationTest.ClockConfiguration.class)
 @TestPropertySource(properties = {"coffeul.payment.gateway=fake", "coffeul.dev.payment-flow-enabled=true"})
 class StaffMenuIntegrationTest extends AbstractIntegrationTest {
+    // Friday 00:30 in Seoul, while the UTC date is still Thursday.
+    private static final Instant FRIDAY = Instant.parse("2026-01-01T15:30:00Z");
+    private static final Instant MONDAY_OPEN = Instant.parse("2026-01-04T23:30:00Z");
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ClockConfiguration {
+        private volatile Instant now = FRIDAY;
+
+        @Bean
+        Clock menuClock() {
+            InstantSource source = () -> now;
+            return source.withZone(ZoneOffset.UTC);
+        }
+    }
+
+    @Autowired private ClockConfiguration clock;
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper mapper;
@@ -58,6 +83,7 @@ class StaffMenuIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        clock.now = FRIDAY;
         fixtures = new TestFixtures(jdbc);
         String unique = UUID.randomUUID().toString();
         schoolId = fixtures.createSchool("품절 관리-" + unique);
@@ -266,6 +292,92 @@ class StaffMenuIntegrationTest extends AbstractIntegrationTest {
             assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(200);
         }
         assertThat(isSoldOut(action)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"menu", "option"})
+    void soldOutExpiresAtTheNextBusinessOpeningForReadsAndCheckout(String action) throws Exception {
+        fixtures.createBusinessHour(storeId, 1, LocalTime.of(8, 30), LocalTime.of(17, 0), false);
+        fixtures.createBusinessHour(storeId, 2, LocalTime.of(9, 0), LocalTime.of(17, 0), false);
+        fixtures.createBusinessHour(storeId, 5, LocalTime.of(9, 0), LocalTime.of(17, 0), false);
+        fixtures.createBusinessHour(storeId, 6, LocalTime.of(7, 0), LocalTime.of(17, 0), true);
+
+        JsonNode pendingOrder = mapper.readTree(createOrder().andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("data");
+        invoke(action, storeId, target(action), owner, "{\"soldOut\":true}").andExpect(status().isOk());
+        assertThat(soldOutUntil(action)).isEqualTo(LocalDateTime.ofInstant(MONDAY_OPEN, ZoneOffset.UTC));
+
+        clock.now = MONDAY_OPEN.minusNanos(1_000);
+        assertSoldOutResponses(action, true);
+        createOrder().andExpect("menu".equals(action) ? status().isConflict() : status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("menu".equals(action) ? "OD002" : "OD003"));
+        long orderId = pendingOrder.path("orderId").asLong();
+        String pgOrderId = pendingOrder.at("/payment/pgOrderId").asText();
+        confirm(orderId, pgOrderId)
+                .andExpect("menu".equals(action) ? status().isConflict() : status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("menu".equals(action) ? "OD002" : "OD003"));
+
+        clock.now = MONDAY_OPEN;
+        assertSoldOutResponses(action, false);
+        assertThat(isSoldOut(action)).isTrue();
+        createOrder().andExpect(status().isCreated());
+        confirm(orderId, pgOrderId).andExpect(status().isOk()).andExpect(jsonPath("$.data.pickupNo").value(1));
+
+        invoke(action, storeId, target(action), owner, "{\"soldOut\":true}").andExpect(status().isOk());
+        assertThat(soldOutUntil(action)).isEqualTo(LocalDateTime.parse("2026-01-06T00:00:00"));
+        assertSoldOutResponses(action, true);
+        invoke(action, storeId, target(action), owner, "{\"soldOut\":false}").andExpect(status().isOk());
+        assertThat(soldOutUntil(action)).isNull();
+        assertSoldOutResponses(action, false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void noScheduledOpeningKeepsBothItemsSoldOut(boolean allDaysClosed) throws Exception {
+        if (allDaysClosed) {
+            for (int day = 1; day <= 7; day++) {
+                fixtures.createBusinessHour(storeId, day, null, null, true);
+            }
+        }
+        for (String action : List.of("menu", "option")) {
+            invoke(action, storeId, target(action), owner, "{\"soldOut\":true}").andExpect(status().isOk());
+            assertThat(soldOutUntil(action)).isNull();
+        }
+        clock.now = Instant.parse("2026-02-02T00:00:00Z");
+        assertSoldOutResponses("menu", true);
+        assertSoldOutResponses("option", true);
+    }
+
+    @Test
+    void existingSoldOutRowsWithNullExpiryStaySoldOutEvenWithBusinessHours() throws Exception {
+        fixtures.createBusinessHour(storeId, 1, LocalTime.of(8, 30), LocalTime.of(17, 0), false);
+        jdbc.update("UPDATE menu_item SET is_sold_out=TRUE WHERE id=?", menuId);
+        jdbc.update("UPDATE option_item SET is_sold_out=TRUE WHERE id=?", optionId);
+
+        clock.now = MONDAY_OPEN;
+        assertSoldOutResponses("menu", true);
+        assertSoldOutResponses("option", true);
+    }
+
+    private void assertSoldOutResponses(String action, boolean soldOut) throws Exception {
+        boolean menu = "menu".equals(action);
+        String detailPath = menu ? "$.data.soldOut" : "$.data.optionGroups[0].options[0].soldOut";
+        String staffPath = menu ? "$.data[0].soldOut" : "$.data[0].optionGroups[0].options[0].soldOut";
+        mvc.perform(get("/api/v1/stores/{storeId}/menus/{menuId}", storeId, menuId)
+                        .header("Authorization", customer))
+                .andExpect(status().isOk()).andExpect(jsonPath(detailPath).value(soldOut));
+        invoke("list", storeId, 0, owner, null)
+                .andExpect(status().isOk()).andExpect(jsonPath(staffPath).value(soldOut));
+        if (menu) {
+            mvc.perform(get("/api/v1/stores/{storeId}/menus", storeId))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].soldOut").value(soldOut));
+        }
+    }
+
+    private LocalDateTime soldOutUntil(String action) {
+        String table = "menu".equals(action) ? "menu_item" : "option_item";
+        return jdbc.queryForObject("SELECT sold_out_until FROM " + table + " WHERE id=?",
+                (rs, row) -> rs.getObject(1, LocalDateTime.class), target(action));
     }
 
     private ResultActions invoke(String action, long targetStore, long targetId, String auth, String body) throws Exception {

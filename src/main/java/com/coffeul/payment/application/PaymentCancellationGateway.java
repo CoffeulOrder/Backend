@@ -63,7 +63,7 @@ public class PaymentCancellationGateway {
         if (claim.reason() == null || claim.reason().isBlank() || claim.reason().length() > 200) {
             throw new BusinessException(PaymentErrorCode.PAYMENT_CONTEXT_MISMATCH);
         }
-        if ("FAKE".equals(payment.provider())) {
+        if ("FAKE".equals(payment.provider()) || payment.locallyApproved()) {
             return true;
         }
         if (staffRefund) {

@@ -27,9 +27,10 @@ public class TemporaryPushTokenDeactivationAdapter implements PushTokenDeactivat
 
     @Override
     public int deactivateAllForMember(Long memberId) {
-        return jdbcTemplate.update(
+        int expo = jdbcTemplate.update(
                 "UPDATE `device_token` SET `is_active` = FALSE, `deactivated_at` = ? "
                         + "WHERE `owner_type` = 'MEMBER' AND `owner_id` = ? AND `is_active` = TRUE",
                 java.sql.Timestamp.from(Instant.now()), memberId);
+        return expo + jdbcTemplate.update("UPDATE apns_device SET active = FALSE WHERE member_id = ? AND active = TRUE", memberId);
     }
 }
