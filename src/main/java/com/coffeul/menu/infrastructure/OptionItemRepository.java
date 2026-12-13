@@ -19,7 +19,8 @@ public interface OptionItemRepository extends JpaRepository<OptionItem, Long> {
             + "order by o.sortOrder asc, o.id asc")
     List<OptionItem> findActiveByOptionGroupIds(@Param("groupIds") List<Long> groupIds);
 
-    /** 제거된 옵션까지 포함한다. 같은 이름을 되살릴 때 쓴다. */
+    /** 제거된 옵션까지 포함한다. 같은 이름을 되살릴 때 쓰며, 그룹과 같은 이유로 잠금 읽기다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from OptionItem o where o.optionGroupId in :groupIds order by o.sortOrder asc, o.id asc")
     List<OptionItem> findAllByOptionGroupIds(@Param("groupIds") List<Long> groupIds);
 

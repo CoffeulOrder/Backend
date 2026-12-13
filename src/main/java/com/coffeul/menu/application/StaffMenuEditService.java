@@ -31,8 +31,10 @@ import java.util.function.Supplier;
 /**
  * 점주 앱 메뉴 편집(B-2): 생성 · 수정 · 삭제 · 복구와 옵션 그룹 생성.
  * 모든 쓰기는 같은 순서로 막는다 — 매장 권한(401/403/404) → 매장 2차 비밀번호 증명(PIN001) →
- * 영업 중 거절(MN004) → 입력 검증(C001) → 메뉴 소속(MN001) → 이름 중복(MN003).
- * 메뉴 행을 PESSIMISTIC_WRITE로 잠가 같은 메뉴를 동시에 고치지 못하게 한다.
+ * 영업 중 거절(MN004) → 입력 검증(C001) → 메뉴 소속(MN001) → 이름 중복(MN003). 수정에서 사진 키를 바꾸는지는
+ * 저장된 키와 비교해야 해서 메뉴 소속 확인 뒤에 검사한다.
+ * 메뉴 행을 PESSIMISTIC_WRITE로 잠가 같은 메뉴를 동시에 고치지 못하게 하고, 영업 상태는 공유 잠금으로 읽어
+ * 편집이 끝나기 전에 매장이 열리지 않게 한다. 락을 쥔 뒤의 옵션 읽기는 잠금 읽기라 락 대기 중 커밋된 것도 본다.
  */
 @Service
 public class StaffMenuEditService {
@@ -82,6 +84,7 @@ public class StaffMenuEditService {
         authorizeWrite(staff, storeId, proof);
         MenuDrafts.Menu draft = MenuWriteValidator.menu(request, storeId, false);
         MenuItem menu = lockLive(storeId, menuId);
+        MenuWriteValidator.requireImageKeyAllowed(draft.imageKey(), menu.getImageKey(), storeId);
         if (draft.categoryId() != null) {
             requireCategory(storeId, draft.categoryId());
         }
@@ -151,7 +154,7 @@ public class StaffMenuEditService {
     }
 
     private void authorizeWrite(AuthUser staff, Long storeId, String proof) {
-        var store = access.requireAccess(staff, storeId);
+        access.requireAccess(staff, storeId);
         if (proof == null || proof.isBlank()) {
             throw new BusinessException(StorePinErrorCode.INVALID_PROOF);
         }
@@ -160,9 +163,7 @@ public class StaffMenuEditService {
             throw new BusinessException(StorePinErrorCode.VERIFICATION_UNAVAILABLE);
         }
         verifier.requireProof(staff, storeId, StorePinVerificationPort.Scope.MENU_WRITE, proof);
-        if (!store.isClosed()) {
-            throw new BusinessException(MenuErrorCode.STORE_NOT_CLOSED);
-        }
+        access.requireStoreClosed(storeId);
     }
 
     private MenuItem lockLive(Long storeId, Long menuId) {

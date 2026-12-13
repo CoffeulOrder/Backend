@@ -37,6 +37,69 @@ class StaffOptionGroupEditIntegrationTest extends AbstractStaffMenuEditTest {
 
     // ---- POST option-groups -----------------------------------------------------------------
 
+    private List<Map<String, Object>> groupsNamed(String prefix, int count) {
+        return IntStream.range(0, count).mapToObj(i -> group(prefix + i, false, option("옵션", 0))).toList();
+    }
+
+    @Test
+    void aGroupCannotBeAddedPastTheTenGroupLimitAndNothingIsCreated() throws Exception {
+        long fullMenu = data(ownerSend(HttpMethod.POST, MENUS,
+                withGroups(menuBody("그룹 가득", 3000), groupsNamed("기존", 10)), storeId)
+                .andExpect(status().isCreated())).path("menuId").asLong();
+        long emptyMenu = createMenu("그룹 없음", 3000);
+        int before = groupCountInStore();
+
+        // 한 메뉴라도 한도를 넘으면 다른 메뉴에도 아무것도 만들지 않는다.
+        ownerSend(HttpMethod.POST, OPTION_GROUPS, newGroupBody(List.of(emptyMenu, fullMenu)), storeId)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"))
+                .andExpect(jsonPath("$.errors[0].field").value("menuIds"));
+
+        assertThat(groupCountInStore()).isEqualTo(before);
+        assertThat(activeGroupCount(fullMenu)).isEqualTo(10);
+        assertThat(activeGroupCount(emptyMenu)).isZero();
+    }
+
+    @Test
+    void aGroupCanFillTheMenuUpToTheLimitAndTheFullReplaceStillWorks() throws Exception {
+        long menuId = data(ownerSend(HttpMethod.POST, MENUS,
+                withGroups(menuBody("아홉 개", 3000), groupsNamed("기존", 9)), storeId)
+                .andExpect(status().isCreated())).path("menuId").asLong();
+
+        ownerSend(HttpMethod.POST, OPTION_GROUPS, newGroupBody(List.of(menuId)), storeId)
+                .andExpect(status().isCreated());
+        assertThat(activeGroupCount(menuId)).isEqualTo(10);
+
+        // 열 개가 된 메뉴를 앱이 그대로 다시 저장해도 막히지 않는다.
+        List<Map<String, Object>> sameTen = new java.util.ArrayList<>(groupsNamed("기존", 9));
+        sameTen.add(group("시럽", false, option("바닐라", 300), option("헤이즐넛", 400)));
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}", withGroups(menuBody("아홉 개", 3000), sameTen), storeId, menuId)
+                .andExpect(status().isOk());
+
+        ownerSend(HttpMethod.POST, OPTION_GROUPS, obj("group", group("열한째", false, option("a", 0)),
+                "menuIds", List.of(menuId)), storeId)
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void retiredGroupsDoNotCountTowardsTheLimit() throws Exception {
+        long menuId = data(ownerSend(HttpMethod.POST, MENUS,
+                withGroups(menuBody("은퇴 그룹", 3000), groupsNamed("기존", 10)), storeId)
+                .andExpect(status().isCreated())).path("menuId").asLong();
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}", withGroups(menuBody("은퇴 그룹", 3000), groupsNamed("기존", 4)),
+                storeId, menuId).andExpect(status().isOk());
+        assertThat(activeGroupCount(menuId)).isEqualTo(4);
+
+        ownerSend(HttpMethod.POST, OPTION_GROUPS, newGroupBody(List.of(menuId)), storeId)
+                .andExpect(status().isCreated());
+        assertThat(activeGroupCount(menuId)).isEqualTo(5);
+    }
+
+    private Map<String, Object> withGroups(Map<String, Object> body, List<Map<String, Object>> groups) {
+        body.put("optionGroups", groups);
+        return body;
+    }
+
     @Test
     void addsAnIndependentCopyOfTheGroupToEveryListedMenu() throws Exception {
         long first = createMenu("메뉴 하나", 3000);

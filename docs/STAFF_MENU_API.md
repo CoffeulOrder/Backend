@@ -89,8 +89,8 @@ Bearer 인증이 필요하다. 성공은 200이며 공통 응답의 `data`는 �
 | 인증 | 활성 `OWNER`·배정된 `STAFF`의 Bearer. 위 [권한](#권한)과 같다. |
 | 매장 2차 비밀번호 증명 | 헤더 `X-Store-Pin-Proof` 필수(`STORE_PIN_API.md`의 증명, 범위 `MENU_WRITE`). 없거나 만료·폐기·다른 매장·다른 계정이면 403·`PIN001`. |
 | **영업 상태** | 매장이 **마감(`CLOSED`)일 때만** 쓸 수 있다. 영업 중(`OPEN`)·잠시 중지(`PAUSED`)면 409·`MN004` "마감한 뒤에 바꿀 수 있어요." (앱의 "마감한 뒤 고칠 수 있어요" 잠금과 같은 규칙. **품절 변경(MS-13·14)은 영업 중에도 된다.**) |
-| 검사 순서 | 권한(401/403/404 ST001) → PIN 증명(`PIN001`) → 영업 상태(`MN004`) → 입력 검증(400 `C001`) → 메뉴 소속(404 `MN001`) → 이름 중복(409 `MN003`) |
-| 동시성 | 메뉴 행을 잠그고 고친다. 같은 이름을 동시에 만들면 하나만 성공하고 나머지는 409·`MN003`. |
+| 검사 순서 | 권한(401/403/404 ST001) → PIN 증명(`PIN001`) → 영업 상태(`MN004`) → 입력 검증(400 `C001`) → 메뉴 소속(404 `MN001`) → (수정) 바뀐 사진 키 검사(400 `C001`) → 이름 중복(409 `MN003`) |
+| 동시성 | 메뉴 행을 잠그고 고친다. 같은 이름을 동시에 만들면 하나만 성공하고 나머지는 409·`MN003`. 영업 상태는 **공유 잠금으로 읽어** 편집이 끝나기 전에는 재오픈이 기다리고, 재오픈이 먼저 커밋됐다면 편집은 409·`MN004`다. 락을 쥔 뒤 옵션 그룹·옵션은 잠금 읽기로 읽어서, 락을 기다리는 동안 다른 요청이 커밋한 그룹도 반영한다. |
 
 ### `POST /api/v1/staff/stores/{storeId}/menus` — 메뉴 생성 (201)
 
@@ -121,7 +121,7 @@ Bearer 인증이 필요하다. 성공은 200이며 공통 응답의 `data`는 �
 | --- | --- |
 | `name`·`price` | (필수) |
 | `description` | 설명을 지운다 |
-| `imageKey` | **사진을 지운다** |
+| `imageKey` | **사진을 지운다**. 메뉴에 **지금 저장된 키를 그대로** 보내면 형식과 상관없이 통과(앱이 목록의 값을 되돌려 보낸다 — 업로드 형식이 아닌 시드 키 포함). 다른 키일 때만 업로드 형식·이 매장 소속을 검사한다 |
 | `visible` | 공개 상태 그대로 |
 | `categoryId` | 분류 그대로. 주면 그 분류 **하나로 교체**(여러 분류에 걸려 있어도 하나만 남는다) |
 | `optionGroups` | 옵션 그룹 그대로. 주면 **목록 그대로 맞춘다**(아래) |
@@ -186,8 +186,8 @@ Bearer 인증이 필요하다. 성공은 200이며 공통 응답의 `data`는 �
 | 설명 | 255자 이하(빈 값 = 없음) | DB 255 (앱 60자) |
 | 가격 | 0~999,999원 | 앱 6자리, DB `base_price >= 0` |
 | 분류 | 생성 필수, 이 매장의 분류 | `menu_item_category` |
-| `imageKey` | `menus/{storeId}/{uuid}.{jpg|png|webp}` 형식이고 **이 매장 키** | `MenuImageKeys.belongsToStore` |
-| 옵션 그룹 | 메뉴당 10개 이하, 이름 1~30자, 메뉴 안에서 이름 겹침 불가, `required` 필수 | DB `option_group.name` 30 |
+| `imageKey` | **새로 지정하는 키**는 `menus/{storeId}/{uuid}.{jpg|png|webp}` 형식이고 **이 매장 키**. 수정에서 그 메뉴에 저장된 키와 같으면 검사하지 않는다 | `MenuImageKeys.belongsToStore` |
+| 옵션 그룹 | 메뉴당 **사용 중인 그룹 10개 이하**(제거된 그룹은 세지 않음. `POST /option-groups`도 같은 한도라 넘으면 400·`C001`, `errors[].field`=`menuIds`, 아무것도 만들지 않음), 이름 1~30자, 메뉴 안에서 이름 겹침 불가, `required` 필수 | DB `option_group.name` 30 |
 | 옵션 | 그룹당 1~20개, 이름 1~30자, 그룹 안에서 겹침 불가, `priceDelta` 0~999,999 | DB `option_item` |
 | `maxSelect` | 1 이상 ~ 옵션 수 이하 | DB `ck_option_group_select` |
 | `menuIds` | 1~50개 | |
@@ -249,4 +249,4 @@ Bearer 인증이 필요하다. 성공은 200이며 공통 응답의 `data`는 �
 
 2026-11-24: Java 21·Colima MySQL 8.4·UTC에서 최신 develop 기준 독립 브랜치 전체 416건 통과(실패·오류·스킵 0). 신규 28건은 숨김 메뉴와 옵션 정렬, 계정/매장/항목 소속, 반복/동시 변경, 필수 Boolean·본문 오류, 고객 조회·신규 주문·가짜 결제 확인의 차단/해제를 포함한다. #21·#23은 이 브랜치에 포함하지 않았으므로 해당 브랜치의 테스트 수와 합산하지 않는다.
 
-2026-12-13: B-2 메뉴 편집 API(쓰기 5개 + MS-12 확장) 추가 후 Java 21·Colima MySQL 8.4·UTC에서 `./mvnw -B test` 전체 1190건 통과(실패 0, 오류 0, 스킵 1). 신규 127건은 `StaffMenuEditIntegrationTest` 98건과 `StaffOptionGroupEditIntegrationTest` 29건이고, 성공·권한 없음·다른 매장 메뉴·PIN 증명 없음/만료·입력 검증 400·없는 메뉴 404·삭제→복구·삭제 메뉴의 고객 API 제외·동시 생성·OpenAPI 노출을 포함한다. `ModularityTests`와 기존 `StaffMenuIntegrationTest`(33건)도 통과했다. 변이 검사 2건(삭제 필터 제거 → 5건 실패, PIN 증명·영업 중 검사 생략 → 10건 실패)으로 테스트가 실제로 막는지 확인한 뒤 원복했다. PIN 증명 서명은 `StorePinService`를 목으로 대체해 검증했고, 실제 서명 흐름은 기존 `StorePinIntegrationTest`가 다룬다.
+2026-12-13: B-2 메뉴 편집 API(쓰기 5개 + MS-12 확장) 추가 후 Java 21·Colima MySQL 8.4·UTC에서 `./mvnw -B test` 전체 1199건 통과(실패 0, 오류 0, 스킵 1). 신규 136건은 `StaffMenuEditIntegrationTest` 101건, `StaffOptionGroupEditIntegrationTest` 32건, `StaffMenuEditConcurrencyIntegrationTest` 3건이고, 성공·권한 없음·다른 매장 메뉴·PIN 증명 없음/만료·입력 검증 400·없는 메뉴 404·삭제→복구·삭제 메뉴의 고객 API 제외·동시 생성·OpenAPI 노출·기존 사진 키 유지·`POST /option-groups`의 그룹 10개 한도·재오픈과 편집 경합·동시 PUT의 옵션 읽기를 포함한다. `ModularityTests`와 기존 `StaffMenuIntegrationTest`(33건)도 통과했다. 변이 검사 2건(삭제 필터 제거 → 5건 실패, PIN 증명·영업 중 검사 생략 → 10건 실패)으로 테스트가 실제로 막는지 확인한 뒤 원복했다. PIN 증명 서명은 `StorePinService`를 목으로 대체해 검증했고, 실제 서명 흐름은 기존 `StorePinIntegrationTest`가 다룬다.

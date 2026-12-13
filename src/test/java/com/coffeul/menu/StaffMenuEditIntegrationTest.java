@@ -285,6 +285,54 @@ class StaffMenuEditIntegrationTest extends AbstractStaffMenuEditTest {
     }
 
     @Test
+    void updateKeepsTheStoredPhotoKeyEvenWhenItIsNotInTheUploadFormat() throws Exception {
+        // QA 시드처럼 업로드 형식이 아닌 키가 저장된 메뉴도, 앱이 목록의 키를 그대로 다시 보내는 수정은 통과해야 한다.
+        long menuId = createMenu("시드 사진 메뉴", 3000);
+        jdbc.update("UPDATE menu_item SET image_key=? WHERE id=?", "seed/americano.jpg", menuId);
+
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}",
+                obj("name", "시드 사진 메뉴", "price", 3500, "imageKey", "seed/americano.jpg", "visible", true),
+                storeId, menuId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.price").value(3500))
+                .andExpect(jsonPath("$.data.imageKey").value("seed/americano.jpg"));
+        assertThat(jdbc.queryForObject("SELECT image_key FROM menu_item WHERE id=?", String.class, menuId))
+                .isEqualTo("seed/americano.jpg");
+    }
+
+    @Test
+    void aChangedPhotoKeyIsStillCheckedWhenTheStoredKeyIsNotInTheUploadFormat() throws Exception {
+        long menuId = createMenu("키 교체 메뉴", 3000);
+        jdbc.update("UPDATE menu_item SET image_key=? WHERE id=?", "seed/americano.jpg", menuId);
+
+        for (String bad : List.of("seed/other.jpg", imageKey(otherStoreId), "menus/1/../../x.jpg")) {
+            ownerSend(HttpMethod.PUT, MENUS + "/{menuId}",
+                    obj("name", "키 교체 메뉴", "price", 3000, "imageKey", bad, "visible", true), storeId, menuId)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("C001"))
+                    .andExpect(jsonPath("$.errors[0].field").value("imageKey"));
+        }
+        String uploaded = imageKey(storeId);
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}",
+                obj("name", "키 교체 메뉴", "price", 3000, "imageKey", uploaded, "visible", true), storeId, menuId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.imageKey").value(uploaded));
+    }
+
+    @Test
+    void aStoredPhotoKeyDoesNotLetAnotherMenuReuseAnUnuploadedKey() throws Exception {
+        // 같은 키라도 "그 메뉴에 지금 저장된 키"일 때만 통과한다. 다른 메뉴로 옮겨 쓰는 건 새 키라서 검사한다.
+        long seeded = createMenu("시드 메뉴", 3000);
+        long other = createMenu("다른 메뉴", 3000);
+        jdbc.update("UPDATE menu_item SET image_key=? WHERE id=?", "seed/americano.jpg", seeded);
+
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}",
+                obj("name", "다른 메뉴", "price", 3000, "imageKey", "seed/americano.jpg", "visible", true), storeId, other)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("imageKey"));
+    }
+
+    @Test
     void updateWithoutImageKeyRemovesThePhotoAndWithoutDescriptionClearsIt() throws Exception {
         long menuId = createMenu("사진 메뉴", 3000);
         jdbc.update("UPDATE menu_item SET image_key=? WHERE id=?", imageKey(storeId), menuId);

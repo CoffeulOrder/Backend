@@ -1,6 +1,8 @@
 package com.coffeul.menu.application;
 
 import com.coffeul.common.error.BusinessException;
+import com.coffeul.common.error.CommonErrorCode;
+import com.coffeul.common.response.ApiResponse.FieldError;
 import com.coffeul.menu.api.MenuErrorCode;
 import com.coffeul.menu.domain.OptionGroup;
 import com.coffeul.menu.domain.OptionItem;
@@ -65,8 +67,14 @@ class MenuOptionEditor {
         if (same != null && !same.isRetired()) {
             throw new BusinessException(MenuErrorCode.DUPLICATE_NAME, "같은 이름의 옵션 그룹이 이미 있어요: " + draft.name());
         }
-        int order = existing.values().stream().filter(group -> !group.isRetired())
-                .mapToInt(OptionGroup::getSortOrder).max().orElse(-1) + 1;
+        List<OptionGroup> active = existing.values().stream().filter(group -> !group.isRetired()).toList();
+        if (active.size() + 1 > MenuWriteValidator.GROUPS_MAX) {
+            // PUT의 전체 교체와 같은 한도. 넘는 메뉴가 생기면 앱이 그 메뉴를 다시 저장하지 못한다.
+            String reason = "옵션 그룹은 메뉴마다 " + MenuWriteValidator.GROUPS_MAX + "개까지 둘 수 있어요. (메뉴 번호 " + menuId + ")";
+            throw new BusinessException(CommonErrorCode.VALIDATION_FAILED, reason,
+                    List.of(new FieldError("menuIds", reason)));
+        }
+        int order = active.stream().mapToInt(OptionGroup::getSortOrder).max().orElse(-1) + 1;
         return upsert(menuId, same, draft, order, itemsOf(existing.values()), now).getId();
     }
 

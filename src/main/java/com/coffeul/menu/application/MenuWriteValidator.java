@@ -48,13 +48,33 @@ final class MenuWriteValidator {
             errors.add(new FieldError("categoryId", "분류를 선택해주세요."));
         }
         String imageKey = request.imageKey();
-        if (imageKey != null && !MenuImageKeys.belongsToStore(imageKey, storeId)) {
-            errors.add(new FieldError("imageKey", "이 매장에서 올린 사진이 아니에요. 사진을 다시 올려주세요."));
+        if (creating) {
+            // 수정에서는 저장된 키와 비교해야 해서 메뉴를 잠근 뒤 requireImageKeyAllowed가 검사한다.
+            checkUploadedImageKey(imageKey, storeId, errors);
         }
         List<MenuDrafts.Group> groups = request.optionGroups() == null
                 ? null : groups(request.optionGroups(), "optionGroups", errors);
         failIfAny(errors);
         return new MenuDrafts.Menu(name, price, description, request.categoryId(), imageKey, request.visible(), groups);
+    }
+
+    /**
+     * 수정 요청의 사진 키 검사. 메뉴에 지금 저장된 키를 그대로 다시 보낸 것은 앱이 목록의 값을 되돌려 보낸 것이라
+     * (업로드 형식이 아닌 시드 키도 포함해) 통과시키고, 다른 키일 때만 이 매장에서 올린 형식인지 본다.
+     */
+    static void requireImageKeyAllowed(String imageKey, String storedKey, long storeId) {
+        if (imageKey == null || imageKey.equals(storedKey)) {
+            return;
+        }
+        List<FieldError> errors = new ArrayList<>();
+        checkUploadedImageKey(imageKey, storeId, errors);
+        failIfAny(errors);
+    }
+
+    private static void checkUploadedImageKey(String imageKey, long storeId, List<FieldError> errors) {
+        if (imageKey != null && !MenuImageKeys.belongsToStore(imageKey, storeId)) {
+            errors.add(new FieldError("imageKey", "이 매장에서 올린 사진이 아니에요. 사진을 다시 올려주세요."));
+        }
     }
 
     static MenuDrafts.GroupForMenus groupForMenus(OptionGroupCreateRequest request) {

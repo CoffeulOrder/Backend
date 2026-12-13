@@ -4,6 +4,7 @@ import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.api.StaffCredentialPort;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
+import com.coffeul.menu.api.MenuErrorCode;
 import com.coffeul.store.api.StoreAccessPolicy;
 import com.coffeul.store.api.StoreErrorCode;
 import com.coffeul.store.api.StoreQueryApi;
@@ -37,5 +38,17 @@ class StaffMenuAccess {
         StoreView store = stores.findById(storeId).orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
         access.check(staff, storeId);
         return store;
+    }
+
+    /**
+     * 매장이 마감(CLOSED) 상태여야 편집할 수 있다. 상태를 공유 잠금으로 읽어 이 트랜잭션이 끝날 때까지 재오픈이
+     * 기다리게 하므로, 확인한 뒤 메뉴 락을 기다리는 사이 매장이 열려도 영업 중 편집이 커밋되지 않는다.
+     */
+    void requireStoreClosed(Long storeId) {
+        String status = stores.findStatusForShare(storeId)
+                .orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
+        if (!"CLOSED".equals(status)) {
+            throw new BusinessException(MenuErrorCode.STORE_NOT_CLOSED);
+        }
     }
 }

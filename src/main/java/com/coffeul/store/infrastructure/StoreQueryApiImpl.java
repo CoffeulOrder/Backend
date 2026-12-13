@@ -36,6 +36,11 @@ public class StoreQueryApiImpl implements StoreQueryApi {
     }
 
     @Override
+    public Optional<String> findStatusForShare(Long storeId) {
+        return storeRepository.findStatusForShare(storeId);
+    }
+
+    @Override
     public boolean isReviewCustomer(Long memberId) {
         return findReviewCustomer(memberId).isPresent();
     }
