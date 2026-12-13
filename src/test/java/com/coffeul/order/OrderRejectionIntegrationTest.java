@@ -3,6 +3,8 @@ package com.coffeul.order;
 import com.coffeul.AbstractIntegrationTest;
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.infrastructure.JwtAccessTokenService;
+import com.coffeul.order.api.OrderRefundedEvent;
+import com.coffeul.order.api.OrderRejectedEvent;
 import com.coffeul.payment.application.PaymentCancellationProcessor;
 import com.coffeul.support.TestFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +17,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -36,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {"coffeul.dev.payment-flow-enabled=true", "coffeul.payment.gateway=fake",
         "coffeul.payment.cancel.batch-size=100"})
+@RecordApplicationEvents
 class OrderRejectionIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired private MockMvc mvc;
@@ -80,7 +85,7 @@ class OrderRejectionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void 매장_거절과_전액환불_상태를_고객과_매장이_조회할수_있다() throws Exception {
+    void 매장_거절과_전액환불_상태를_고객과_매장이_조회할수_있다(ApplicationEvents events) throws Exception {
         long orderId = approvedOrder();
         reject(orderId, owner, "OTHER", "기기 점검 중이에요").andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value(202))
@@ -110,6 +115,8 @@ class OrderRejectionIntegrationTest extends AbstractIntegrationTest {
                 Integer.class, orderId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT requested_by_type FROM payment_cancel c JOIN payment p ON p.id=c.payment_id WHERE p.order_id=?",
                 String.class, orderId)).isEqualTo("STAFF");
+        assertThat(events.stream(OrderRejectedEvent.class)).containsExactly(new OrderRejectedEvent(orderId, memberId, "OTHER"));
+        assertThat(events.stream(OrderRefundedEvent.class)).isEmpty();
     }
 
     @ParameterizedTest

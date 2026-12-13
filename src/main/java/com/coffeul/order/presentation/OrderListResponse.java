@@ -7,6 +7,6 @@ import java.util.List;
 public record OrderListResponse(List<Item> content, int page, int size, boolean hasNext) {
 
     public record Item(Long orderId, String orderCode, String storeName, String status, Short pickupNo,
-                        String itemSummary, int totalAmount, OffsetDateTime placedAt) {
+                        String itemSummary, int totalAmount, OffsetDateTime placedAt, boolean appReview) {
     }
 }

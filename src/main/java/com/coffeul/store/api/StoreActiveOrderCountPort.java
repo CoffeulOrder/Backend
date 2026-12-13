@@ -7,5 +7,5 @@ package com.coffeul.store.api;
  */
 public interface StoreActiveOrderCountPort {
 
-    long countActiveOrders(Long storeId);
+    long countActiveOrders(Long storeId, boolean includeRequested);
 }

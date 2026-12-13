@@ -5,6 +5,7 @@ import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.infrastructure.JwtAccessTokenService;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.order.api.OrderQueryApi;
+import com.coffeul.order.api.OrderRefundedEvent;
 import com.coffeul.order.application.OrderRequestTimeoutService;
 import com.coffeul.payment.api.PaymentErrorCode;
 import com.coffeul.payment.api.StaffRefundApi;
@@ -29,6 +30,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -77,6 +80,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 직원 환불 HTTP 계약·영속 금액·동시성·worker 트랜잭션을 실제 MySQL과 모의 PG로 검증한다. */
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {"coffeul.payment.gateway=portone", "coffeul.payment.cancel.batch-size=100"})
+@RecordApplicationEvents
 class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-01-04T03:00:00Z");
@@ -270,7 +274,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void repeatedPartialRefundsAccumulateThenFinishAsFullyRefunded() throws Exception {
+    void repeatedPartialRefundsAccumulateThenFinishAsFullyRefunded(ApplicationEvents events) throws Exception {
         PaidOrder order = paidOrder("COMPLETED", NOW.minusSeconds(3600));
         when(client.cancelAmount(any(), anyString(), anyInt(), anyInt())).thenReturn(true);
         String firstKey = newKey();
@@ -287,6 +291,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         assertSummary(order.id(), "PARTIALLY_REFUNDED", 5000, 0, 5000, true);
         String lastKey = newKey();
         request(order.id(), lastKey, 5000, "잔액 환불", null, staff).andExpect(status().isAccepted());
+        assertThat(events.stream(OrderRefundedEvent.class)).isEmpty();
         assertThat(processor.processBatch()).isEqualTo(1);
         assertSummary(order.id(), "REFUNDED", AMOUNT, 0, 0, false);
         assertThat(paymentStatus(order.id())).isEqualTo("CANCELED");
@@ -298,6 +303,8 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.refundStatus").value("SUCCEEDED"));
         request(order.id(), newKey(), 1, "신규 환불", null, staff)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OD006"));
+        assertThat(events.stream(OrderRefundedEvent.class))
+                .containsExactly(new OrderRefundedEvent(order.id(), memberId, AMOUNT));
     }
 
     @ParameterizedTest
@@ -837,7 +844,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"CUSTOMER", "SYSTEM"})
-    void legacyCustomerAndAutomaticCancellationKeepTheirOriginalOrderStates(String actor) throws Exception {
+    void legacyCustomerAndAutomaticCancellationKeepTheirOriginalOrderStates(String actor, ApplicationEvents events) throws Exception {
         boolean customerCancellation = "CUSTOMER".equals(actor);
         Instant placedAt = NOW.minusSeconds(customerCancellation ? 60 : 600);
         PaidOrder order = paidOrder("REQUESTED", placedAt, null);
@@ -855,6 +862,7 @@ class OrderStaffRefundIntegrationTest extends AbstractIntegrationTest {
         verify(client, never()).cancelAmount(any(), anyString(), anyInt(), anyInt());
         request(order.id(), newKey(), 1000, REASON, null, staff)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OD006"));
+        assertThat(events.stream(OrderRefundedEvent.class)).isEmpty();
     }
 
     private record PaidOrder(long id, long paymentId, Instant approvedAt, Instant readyAt) { }

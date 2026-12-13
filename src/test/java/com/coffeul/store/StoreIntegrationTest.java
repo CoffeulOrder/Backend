@@ -7,6 +7,7 @@ import com.coffeul.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -15,6 +16,8 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -90,6 +93,35 @@ class StoreIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/stores/{storeId}", otherStoreId).header("Authorization", customerAuthHeader))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ST001"));
+    }
+
+    @Test
+    void 매장_좌표가_있으면_목록과_상세에_담기고_없으면_null이다() throws Exception {
+        mockMvc.perform(get("/api/v1/stores").header("Authorization", customerAuthHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].latitude").value(nullValue()))
+                .andExpect(jsonPath("$.data[0].longitude").value(nullValue()));
+
+        jdbcTemplate.update("UPDATE `store` SET `latitude` = ?, `longitude` = ? WHERE `id` = ?",
+                new BigDecimal("37.4604500"), new BigDecimal("127.1576250"), myStoreId);
+
+        mockMvc.perform(get("/api/v1/stores").header("Authorization", customerAuthHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].latitude").value(37.46045))
+                .andExpect(jsonPath("$.data[0].longitude").value(127.157625));
+        mockMvc.perform(get("/api/v1/stores/{storeId}", myStoreId).header("Authorization", customerAuthHeader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.latitude").value(37.46045))
+                .andExpect(jsonPath("$.data.longitude").value(127.157625));
+    }
+
+    @Test
+    void 좌표는_한쪽만_넣거나_범위를_벗어나면_저장되지_않는다() {
+        for (String[] pair : new String[][] {{"37.0", null}, {null, "127.0"}, {"91", "127.0"}, {"37.0", "181"}}) {
+            assertThatThrownBy(() -> jdbcTemplate.update(
+                    "UPDATE `store` SET `latitude` = ?, `longitude` = ? WHERE `id` = ?", pair[0], pair[1], myStoreId))
+                    .isInstanceOf(DataAccessException.class);
+        }
     }
 
     @Test

@@ -73,7 +73,7 @@ public class OrderQueryService {
     }
 
     public record ListItem(Long orderId, String orderCode, String storeName, String status, Short pickupNo,
-                            String itemSummary, int totalAmount, Instant placedAt) {
+                            String itemSummary, int totalAmount, Instant placedAt, boolean appReview) {
     }
 
     public record ListResult(List<ListItem> content, int page, int size, boolean hasNext) {
@@ -98,12 +98,13 @@ public class OrderQueryService {
                 .map(order -> new ListItem(order.getId(), order.getOrderCode(),
                         storeNames.computeIfAbsent(order.getStoreId(), this::storeNameOf),
                         order.getStatus(), order.getPickupNo(), itemSummaryOf(order.getId()),
-                        order.getTotalAmount(), order.getPlacedAt()))
+                        order.getTotalAmount(), order.getPlacedAt(), order.isAppReview()))
                 .toList();
         return new ListResult(content, page, size, slice.hasNext());
     }
 
-    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount) {
+    public record DetailLine(String menuName, List<String> options, int unitPrice, int quantity, int lineAmount,
+                             Long menuId, List<Long> optionItemIds) {
     }
 
     public record Detail(Order order, String storeName, Long aheadCount, boolean cancelable, List<DetailLine> items,
@@ -174,15 +175,16 @@ public class OrderQueryService {
 
     private List<DetailLine> linesOf(Long orderId) {
         return orderLineRepository.findByOrderIdOrderByIdAsc(orderId).stream()
-                .map(line -> new DetailLine(line.getMenuNameSnapshot(), optionNamesOf(line.getId()),
-                        line.getUnitPrice(), line.getQuantity(), line.getLineAmount()))
+                .map(this::detailLineOf)
                 .toList();
     }
 
-    private List<String> optionNamesOf(Long orderLineId) {
-        return orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(orderLineId).stream()
-                .map(OrderLineOption::getOptionItemNameSnapshot)
-                .toList();
+    private DetailLine detailLineOf(OrderLine line) {
+        List<OrderLineOption> options = orderLineOptionRepository.findByOrderLineIdOrderByIdAsc(line.getId());
+        return new DetailLine(line.getMenuNameSnapshot(),
+                options.stream().map(OrderLineOption::getOptionItemNameSnapshot).toList(),
+                line.getUnitPrice(), line.getQuantity(), line.getLineAmount(), line.getMenuItemId(),
+                options.stream().map(OrderLineOption::getOptionItemId).toList());
     }
 
     /** "아메리카노 외 1건" — OrderStaffBoardService · OrderCreateService의 orderName과 같은 규칙. */

@@ -49,11 +49,19 @@ public interface PortOnePaymentApi {
         }
     }
 
-    record ReceiptMetadata(String cardLastFour, Integer installmentMonths, String approvalNumber, String easyPayProvider) {
-        public static final ReceiptMetadata NONE = new ReceiptMetadata(null, null, null, null);
+    /** 영수증용 승인 정보. 카드번호는 BIN(앞 6~8자리)과 끝 네 자리만 담고, 전체 번호는 담지 않는다. */
+    record ReceiptMetadata(String cardLastFour, Integer installmentMonths, String approvalNumber, String easyPayProvider,
+                           String cardBin, String cardIssuer) {
+        public static final ReceiptMetadata NONE = new ReceiptMetadata(null, null, null, null, null, null);
+
+        public ReceiptMetadata(String cardLastFour, Integer installmentMonths, String approvalNumber, String easyPayProvider) {
+            this(cardLastFour, installmentMonths, approvalNumber, easyPayProvider, null, null);
+        }
 
         public ReceiptMetadata {
             if (cardLastFour != null && !cardLastFour.matches("[0-9]{4}")) cardLastFour = null;
+            if (cardBin != null && !cardBin.matches("[0-9]{6,8}")) cardBin = null;
+            if (cardIssuer != null && !cardIssuer.matches("[A-Z][A-Z0-9_]{0,39}")) cardIssuer = null;
             if (installmentMonths != null && (installmentMonths < 0 || installmentMonths > 99)) installmentMonths = null;
             if (approvalNumber != null && (!approvalNumber.matches("[A-Za-z0-9][A-Za-z0-9-]{0,63}")
                     || approvalNumber.replace("-", "").matches(".*[0-9]{12,}.*"))) {

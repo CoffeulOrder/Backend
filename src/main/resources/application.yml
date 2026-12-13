@@ -84,6 +84,9 @@ coffeul:
       min-length: 4
       max-length: 6
       proof-ttl-minutes: ${STORE_PIN_PROOF_TTL_MINUTES:10}
+  web:
+    # 브라우저에서 API를 부르는 관리자 웹의 출처(쉼표 구분, 예: http://localhost:3000). 비우면 CORS를 열지 않는다.
+    admin-allowed-origins: ${ADMIN_WEB_ALLOWED_ORIGINS:}
   business-zone: Asia/Seoul
   cdn:
     base-url: ${CDN_BASE_URL:}

@@ -30,7 +30,7 @@ public class OrderCancelController {
     }
 
     public record Response(Long orderId, String orderCode, String status, OffsetDateTime canceledAt,
-                           String refundStatus, int refundAmount) {
+                           String refundStatus, int refundAmount, boolean appReview) {
     }
 
     @PostMapping("/api/v1/orders/{orderId}/cancel")
@@ -46,7 +46,7 @@ public class OrderCancelController {
         var cancellation = result.cancellation();
         var response = new Response(order.getId(), order.getOrderCode(), order.getStatus(),
                 OffsetDateTime.ofInstant(order.getCanceledAt(), ZoneOffset.ofHours(9)),
-                cancellation.status(), cancellation.amount());
+                cancellation.status(), cancellation.amount(), order.isAppReview());
         HttpStatus status = "REQUESTED".equals(cancellation.status()) ? HttpStatus.ACCEPTED : HttpStatus.OK;
         String message = switch (cancellation.status()) {
             case "SUCCEEDED" -> "주문을 취소하고 환불을 처리했어요.";

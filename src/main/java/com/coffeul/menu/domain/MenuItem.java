@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
+
 /** schema.sql `menu_item` 테이블 매핑 (일부 컬럼만 — 기준 구현 범위). */
 @Entity
 @Table(name = "menu_item")
@@ -33,6 +35,9 @@ public class MenuItem {
 
     @Column(name = "is_sold_out", nullable = false)
     private boolean soldOut;
+
+    @Column(name = "sold_out_until")
+    private Instant soldOutUntil;
 
     @Column(name = "status", nullable = false, length = 10)
     private String status = "ACTIVE";
@@ -73,12 +78,13 @@ public class MenuItem {
         return imageKey;
     }
 
-    public boolean isSoldOut() {
-        return soldOut;
+    public boolean isSoldOut(Instant now) {
+        return soldOut && (soldOutUntil == null || now.isBefore(soldOutUntil));
     }
 
-    public void changeSoldOut(boolean soldOut) {
+    public void changeSoldOut(boolean soldOut, Instant soldOutUntil) {
         this.soldOut = soldOut;
+        this.soldOutUntil = soldOut ? soldOutUntil : null;
     }
 
     public String getStatus() {

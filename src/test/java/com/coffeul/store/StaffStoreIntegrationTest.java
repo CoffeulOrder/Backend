@@ -7,7 +7,11 @@ import com.coffeul.support.TestFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -116,6 +120,7 @@ class StaffStoreIntegrationTest extends AbstractIntegrationTest {
                         .content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ST002"))
+                .andExpect(jsonPath("$.message").value("처리 중인 주문이 있어요. 그래도 마감할까요?"))
                 .andExpect(jsonPath("$.data.activeOrderCount").value(1));
     }
 
@@ -130,6 +135,43 @@ class StaffStoreIntegrationTest extends AbstractIntegrationTest {
                         .content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CLOSED"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "ACCEPTED, true, 1", "MAKING, true, 1", "READY, true, 1",
+            "ACCEPTED, false, 2", "MAKING, false, 2", "READY, false, 2"
+    })
+    void 마감을_막은_주문만_집계한다(String orderStatus, boolean force, int blockingCount) throws Exception {
+        fixtures.createOrder(memberId, storeId, schoolId, orderStatus);
+        fixtures.createOrder(memberId, storeId, schoolId, "REQUESTED");
+        fixtures.createOrder(memberId, storeId, schoolId, "PENDING_PAYMENT");
+
+        mockMvc.perform(patch("/api/v1/staff/stores/{storeId}/status", storeId)
+                        .header("Authorization", staffAuthHeader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "CLOSED", "force", force))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ST002"))
+                .andExpect(jsonPath("$.message").value("만들고 있거나 픽업을 기다리는 주문이 있어 마감할 수 없어요."))
+                .andExpect(jsonPath("$.data.activeOrderCount").value(blockingCount));
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM store WHERE id=?", String.class, storeId))
+                .isEqualTo("OPEN");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPEN", "PAUSED"})
+    void 마감_외_전환은_남은_주문이_있어도_가능하다(String nextStatus) throws Exception {
+        jdbcTemplate.update("UPDATE store SET status='CLOSED' WHERE id=?", storeId);
+        fixtures.createOrder(memberId, storeId, schoolId, "REQUESTED");
+        fixtures.createOrder(memberId, storeId, schoolId, "MAKING");
+
+        mockMvc.perform(patch("/api/v1/staff/stores/{storeId}/status", storeId)
+                        .header("Authorization", staffAuthHeader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", nextStatus, "force", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(nextStatus));
     }
 
     @Test

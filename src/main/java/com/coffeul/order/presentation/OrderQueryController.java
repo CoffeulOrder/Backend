@@ -65,7 +65,8 @@ public class OrderQueryController {
         OrderQueryService.ListResult result = orderQueryService.listMine(memberId, page, size, parseFilter(filter));
         List<OrderListResponse.Item> content = result.content().stream()
                 .map(item -> new OrderListResponse.Item(item.orderId(), item.orderCode(), item.storeName(),
-                        item.status(), item.pickupNo(), item.itemSummary(), item.totalAmount(), toKst(item.placedAt())))
+                        item.status(), item.pickupNo(), item.itemSummary(), item.totalAmount(), toKst(item.placedAt()),
+                        item.appReview()))
                 .toList();
         return ApiResponse.success("주문 내역을 불러왔어요.",
                 new OrderListResponse(content, result.page(), result.size(), result.hasNext()));
@@ -78,7 +79,7 @@ public class OrderQueryController {
 
         List<OrderDetailResponse.Line> items = detail.items().stream()
                 .map(line -> new OrderDetailResponse.Line(line.menuName(), line.options(), line.unitPrice(),
-                        line.quantity(), line.lineAmount()))
+                        line.quantity(), line.lineAmount(), line.menuId(), line.optionItemIds()))
                 .toList();
         OrderDetailResponse.Timeline timeline = new OrderDetailResponse.Timeline(
                 toKst(order.getPlacedAt()), toKst(order.getAcceptedAt()), toKst(order.getMakingAt()),
@@ -93,7 +94,8 @@ public class OrderQueryController {
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 order.getRejectReasonCode(), timeline, detail.refundStatus(), order.getRejectReasonDetail(),
                 order.getFulfillmentType(), detail.refund(),
-                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null));
+                Order.STATUS_READY.equals(order.getStatus()) ? toKst(order.getCleanupAvailableAt()) : null,
+                order.isAppReview()));
     }
 
     @Operation(summary = "본인 주문 영수증 조회",
@@ -124,7 +126,7 @@ public class OrderQueryController {
         var store = new OrderDetailResponse.Store(receipt.store().storeId(), receipt.store().name());
         var items = receipt.items().stream()
                 .map(line -> new OrderDetailResponse.Line(line.menuName(), line.options(), line.unitPrice(),
-                        line.quantity(), line.lineAmount()))
+                        line.quantity(), line.lineAmount(), null, null))
                 .toList();
         var body = new OrderReceiptResponse(order.getId(), order.getOrderCode(), order.getStatus(), store,
                 order.getPickupNo(), receipt.store().seller(), items, order.getSubtotalAmount(), order.getDiscountAmount(),

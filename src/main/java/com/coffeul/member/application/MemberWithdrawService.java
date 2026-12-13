@@ -4,8 +4,10 @@ import com.coffeul.auth.api.RefreshTokenRevoker;
 import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.member.api.ActiveOrderCountPort;
+import com.coffeul.member.api.MemberWithdrawnEvent;
 import com.coffeul.member.domain.Member;
 import com.coffeul.member.infrastructure.MemberRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,17 +24,20 @@ public class MemberWithdrawService {
     private final RefreshTokenRevoker refreshTokenRevoker;
     private final PushTokenDeactivationPort pushTokenDeactivationPort;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher events;
 
     public MemberWithdrawService(MemberRepository memberRepository,
                                   ActiveOrderCountPort activeOrderCountPort,
                                   RefreshTokenRevoker refreshTokenRevoker,
                                   PushTokenDeactivationPort pushTokenDeactivationPort,
-                                  PasswordEncoder passwordEncoder) {
+                                  PasswordEncoder passwordEncoder,
+                                  ApplicationEventPublisher events) {
         this.memberRepository = memberRepository;
         this.activeOrderCountPort = activeOrderCountPort;
         this.refreshTokenRevoker = refreshTokenRevoker;
         this.pushTokenDeactivationPort = pushTokenDeactivationPort;
         this.passwordEncoder = passwordEncoder;
+        this.events = events;
     }
 
     /**
@@ -65,5 +70,6 @@ public class MemberWithdrawService {
         member.withdraw(Instant.now());
         refreshTokenRevoker.revokeAllForMember(memberId);
         pushTokenDeactivationPort.deactivateAllForMember(memberId);
+        events.publishEvent(new MemberWithdrawnEvent(memberId));
     }
 }

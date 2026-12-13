@@ -53,6 +53,7 @@ public class OrderCreateService {
     private final OrderLineRepository orderLineRepository;
     private final OrderLineOptionRepository orderLineOptionRepository;
     private final OrderStatusHistoryRepository orderStatusHistoryRepository;
+    private final OrderPaymentPlacement placement;
     private final long paymentExpireMinutes;
 
     public OrderCreateService(StoreQueryApi storeQueryApi,
@@ -63,6 +64,7 @@ public class OrderCreateService {
                                OrderLineRepository orderLineRepository,
                                OrderLineOptionRepository orderLineOptionRepository,
                                OrderStatusHistoryRepository orderStatusHistoryRepository,
+                               OrderPaymentPlacement placement,
                                @Value("${coffeul.order.payment-expire-minutes:20}") long paymentExpireMinutes) {
         this.storeQueryApi = storeQueryApi;
         this.menuQueryApi = menuQueryApi;
@@ -72,6 +74,7 @@ public class OrderCreateService {
         this.orderLineRepository = orderLineRepository;
         this.orderLineOptionRepository = orderLineOptionRepository;
         this.orderStatusHistoryRepository = orderStatusHistoryRepository;
+        this.placement = placement;
         this.paymentExpireMinutes = paymentExpireMinutes;
     }
 
@@ -132,8 +135,12 @@ public class OrderCreateService {
 
         PaymentAttemptView payment = paymentPreparationApi.prepareFirstAttempt(
                 order.getId(), order.getStoreId(), orderCode, order.getTotalAmount());
-        if (store.appReview() && payment.portOne() == null) {
-            throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
+        if (store.appReview()) {
+            // 심사용 주문은 실제 PG를 호출하지 않고 로컬에서 즉시 승인된 상태로만 접수한다.
+            if (!PaymentAttemptView.APP_REVIEW_PROVIDER.equals(payment.pgProvider())) {
+                throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
+            }
+            placement.place(order, now, "APP_REVIEW_AUTO_APPROVED");
         }
         String orderName = drafts.size() == 1
                 ? drafts.get(0).menu().name()
@@ -143,7 +150,8 @@ public class OrderCreateService {
                 OffsetDateTime.ofInstant(expiresAt, ZoneOffset.of("+09:00")), echoLines,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 new OrderCreateResponse.PaymentInfo(payment.attemptNo(), payment.pgProvider(), payment.pgOrderId(),
-                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType());
+                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType(),
+                order.isAppReview());
         return new Result(response, true);
     }
 
@@ -257,6 +265,7 @@ public class OrderCreateService {
                 OffsetDateTime.ofInstant(order.getExpiresAt(), ZoneOffset.of("+09:00")), echoLines,
                 order.getSubtotalAmount(), order.getDiscountAmount(), order.getTotalAmount(),
                 new OrderCreateResponse.PaymentInfo(payment.attemptNo(), payment.pgProvider(), payment.pgOrderId(),
-                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType());
+                        orderName, order.getTotalAmount(), payment.clientKey(), payment.portOne()), order.getFulfillmentType(),
+                order.isAppReview());
     }
 }

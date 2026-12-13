@@ -6,6 +6,7 @@ import com.coffeul.payment.api.PortOnePaymentApi.ReceiptMetadata;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -52,15 +53,68 @@ class PortOnePaymentClientTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"4111-11**-****-1111", "4111111111111111", "****1111"})
-    void approvedCardCapturesOnlyTrailingFourDigits(String cardNumber) {
+    @CsvSource(nullValues = "NONE", value = {
+            "4111-11**-****-1111, 411111",
+            "4111111111111111, 411111",
+            "****1111, NONE"})
+    void approvedCardCapturesOnlyBinAndTrailingFourDigits(String cardNumber, String expectedBin) {
         var payment = paidWithMethod("""
                 {"type":"PaymentMethodCard", "card":{"number":"%s"},
                  "approvalNumber":"04135789", "installment":{"month":0}}
                 """.formatted(cardNumber));
 
         assertThat(payment.method()).isEqualTo("PaymentMethodCard");
-        assertThat(payment.receiptMetadata()).isEqualTo(new ReceiptMetadata("1111", 0, "04135789", null));
+        assertThat(payment.receiptMetadata())
+                .isEqualTo(new ReceiptMetadata("1111", 0, "04135789", null, expectedBin, null));
+    }
+
+    @Test
+    void binOnlyCardKeepsBinAndIssuerWhenTrailingDigitsAreHidden() {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard",
+                 "card":{"number":"532750**********", "bin":"532750", "issuer":"CARD_COMPANY_HYUNDAI"},
+                 "approvalNumber":"30012345", "installment":{"month":0}}
+                """);
+
+        assertThat(payment.receiptMetadata()).isEqualTo(
+                new ReceiptMetadata(null, 0, "30012345", null, "532750", "CARD_COMPANY_HYUNDAI"));
+    }
+
+    @Test
+    void eightDigitBinFieldIsPreferredOverMaskedNumberPrefix() {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard", "card":{"number":"5327-50**-****-4321", "bin":"53275012"}}
+                """);
+
+        assertThat(payment.receiptMetadata().cardBin()).isEqualTo("53275012");
+        assertThat(payment.receiptMetadata().cardLastFour()).isEqualTo("4321");
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NONE", value = {
+            "53a750, 532750******4321, 532750",
+            "12345, 12345***********, NONE",
+            "NONE, 4111-1111-1111-11111111, NONE",
+            "NONE, 4111-XX**-****-1111, NONE"})
+    void invalidBinFallsBackToMaskedNumberPrefixOrIsDropped(String bin, String number, String expectedBin) {
+        String binJson = bin == null ? "" : ", \"bin\":\"" + bin + "\"";
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard", "card":{"number":"%s"%s}}
+                """.formatted(number, binJson));
+
+        assertThat(payment.receiptMetadata().cardBin()).isEqualTo(expectedBin);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hyundai", "카드사", "CARD COMPANY", ""})
+    void malformedIssuerIsDroppedWithoutBlockingApproval(String issuer) {
+        var payment = paidWithMethod("""
+                {"type":"PaymentMethodCard", "card":{"number":"532750**********", "issuer":"%s"}}
+                """.formatted(issuer));
+
+        assertThat(payment.transactionId()).isEqualTo("tx-test");
+        assertThat(payment.receiptMetadata().cardIssuer()).isNull();
+        assertThat(payment.receiptMetadata().cardBin()).isEqualTo("532750");
     }
 
     @Test
@@ -94,7 +148,8 @@ class PortOnePaymentClientTest {
                 """.formatted(months));
 
         assertThat(payment.transactionId()).isEqualTo("tx-test");
-        assertThat(payment.receiptMetadata()).isEqualTo(ReceiptMetadata.NONE);
+        assertThat(payment.receiptMetadata())
+                .isEqualTo(new ReceiptMetadata(null, null, null, null, "411111", null));
     }
 
     @Test

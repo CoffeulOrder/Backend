@@ -435,8 +435,21 @@ public class PortOnePaymentClient {
 
         JsonNode month = cardMethod.path("installment").path("month");
         Integer months = month.isIntegralNumber() && month.canConvertToInt() ? month.intValue() : null;
-        return new ReceiptMetadata(cardLastFour(cardMethod.path("card").path("number").textValue()), months,
-                cardMethod.path("approvalNumber").textValue(), easyPayProvider);
+        JsonNode card = cardMethod.path("card");
+        String number = card.path("number").textValue();
+        return new ReceiptMetadata(cardLastFour(number), months, cardMethod.path("approvalNumber").textValue(),
+                easyPayProvider, cardBin(card.path("bin").textValue(), number), card.path("issuer").textValue());
+    }
+
+    /** PortOne의 bin 필드를 우선하고, 없으면 마스킹된 번호 앞쪽의 연속 숫자에서 최대 6자리만 취한다. */
+    private String cardBin(String bin, String number) {
+        if (bin != null && bin.matches("[0-9]{6,8}")) return bin;
+        if (number == null) return null;
+        String compact = number.replace("-", "").replace(" ", "");
+        if (compact.length() > 19 || !compact.matches("[0-9*]+")) return null;
+        int leadingDigits = 0;
+        while (leadingDigits < compact.length() && Character.isDigit(compact.charAt(leadingDigits))) leadingDigits++;
+        return leadingDigits >= 6 ? compact.substring(0, 6) : null;
     }
 
     private String cardLastFour(String number) {

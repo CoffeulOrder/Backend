@@ -108,7 +108,7 @@ class PortOneOrderPaymentIntegrationTest extends AbstractIntegrationTest {
     @Test
     void confirmationPersistsAvailableReceiptMetadataWithTheApproval() throws Exception {
         var order = create(UUID.randomUUID().toString(), 201);
-        var receipt = new ReceiptMetadata("1139", 3, "05347128", "KAKAOPAY");
+        var receipt = new ReceiptMetadata("1139", 3, "05347128", "KAKAOPAY", "53275012", "CARD_COMPANY_HYUNDAI");
         var payment = new PaidPayment(order.paymentId(), "transaction-test-" + order.id(), PORTONE_STORE,
                 CHANNEL, "INICIS_V2", "V2", "KRW", AMOUNT, "PaymentMethodEasyPay", Instant.now(), "TEST", receipt);
         when(portOne.getPaidPayment(order.paymentId(), PORTONE_STORE)).thenReturn(payment);
@@ -119,11 +119,12 @@ class PortOneOrderPaymentIntegrationTest extends AbstractIntegrationTest {
         verify(portOne, times(1)).getPaidPayment(order.paymentId(), PORTONE_STORE);
         assertApprovedOnce(order);
         assertThat(jdbc.queryForMap("""
-                SELECT card_last_four, installment_months, approval_number, easy_pay_provider
+                SELECT card_last_four, installment_months, approval_number, easy_pay_provider, card_bin, card_issuer
                 FROM payment WHERE order_id = ?
                 """, order.id())).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "card_last_four", "1139", "installment_months", 3,
-                "approval_number", "05347128", "easy_pay_provider", "KAKAOPAY"));
+                "approval_number", "05347128", "easy_pay_provider", "KAKAOPAY",
+                "card_bin", "53275012", "card_issuer", "CARD_COMPANY_HYUNDAI"));
     }
 
     @Test

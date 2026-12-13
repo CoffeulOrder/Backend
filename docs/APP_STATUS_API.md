@@ -80,7 +80,7 @@ GET /api/v1/app/status?app=STAFF&platform=ANDROID&version=1.2.0
 
 ```sh
 aws ssm put-parameter --region ap-northeast-2 --type String --overwrite --name /ormo/dev/APP_MAINTENANCE_ACTIVE --value true
-sudo /opt/ormo/Backend/deploy/deploy.sh develop
+sudo /opt/ormo/Backend/deploy/deploy.sh main
 ```
 
 시각이나 버전 형식이 잘못되면 서버가 뜨지 않고, 배포 스크립트가 직전 버전으로 되돌린다.

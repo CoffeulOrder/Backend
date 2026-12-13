@@ -43,4 +43,8 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     List<RefreshToken> findByFamilyIdAndRevokedAtIsNull(String familyId);
 
     List<RefreshToken> findBySubjectTypeAndSubjectIdAndRevokedAtIsNull(String subjectType, Long subjectId);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<RefreshToken> findFirstByFamilyIdAndSubjectTypeAndSubjectIdAndRevokedAtIsNullAndExpiresAtAfter(
+            String familyId, String subjectType, Long subjectId, Instant now);
 }

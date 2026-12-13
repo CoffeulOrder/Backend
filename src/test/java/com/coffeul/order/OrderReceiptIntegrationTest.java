@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -120,7 +121,8 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
         assertSchemaMatchesRequiredKeys(receiptSchema, receipt);
         assertSchemaMatchesRequiredKeys(schemas.path("OrderReceiptPayment"), receipt.path("payment"));
         assertSchemaMatchesRequiredKeys(schemas.path("ReceiptSeller"), receipt.path("seller"));
-        assertSchemaMatchesRequiredKeys(schemas.path("CustomerOrderLine"), receipt.path("items").get(0));
+        // 주문 상세와 같은 스키마라 재주문용 선택 필드(menuId · optionItemIds)가 속성에는 있지만, 영수증 응답은 담지 않으므로 필수가 아니다.
+        assertSchemaMatchesRequiredKeys(schemas.path("CustomerOrderLine"), receipt.path("items").get(0), "menuId", "optionItemIds");
         assertThat(receiptSchema.path("properties").path("items").path("items").path("$ref").asText())
                 .isEqualTo("#/components/schemas/CustomerOrderLine");
         assertThat(schemas.path("OrderDetailResponse").path("properties").path("items").path("items").path("$ref").asText())
@@ -146,10 +148,16 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
         assertThat(receipt.path("payment").path("installmentMonths").isNull()).isTrue();
     }
 
-    private static void assertSchemaMatchesRequiredKeys(JsonNode schema, JsonNode value) {
+    /** 스키마의 필수 키는 응답이 실제로 내는 키와 같고, 속성은 거기에 {@code optionalKeys}를 더한 것이다. 선택 키는 응답에 없어야 한다. */
+    private static void assertSchemaMatchesRequiredKeys(JsonNode schema, JsonNode value, String... optionalKeys) {
         var keys = value.properties().stream().map(Map.Entry::getKey).toList();
         assertThat(keys).isNotEmpty();
-        assertThat(schema.path("properties").properties()).extracting(Map.Entry::getKey).containsExactlyInAnyOrderElementsOf(keys);
+        for (var optional : optionalKeys) {
+            assertThat(keys).doesNotContain(optional);
+        }
+        var properties = new java.util.ArrayList<>(keys);
+        properties.addAll(java.util.List.of(optionalKeys));
+        assertThat(schema.path("properties").properties()).extracting(Map.Entry::getKey).containsExactlyInAnyOrderElementsOf(properties);
         assertThat(schema.path("required")).map(JsonNode::asText).containsExactlyInAnyOrderElementsOf(keys);
     }
 
@@ -216,6 +224,25 @@ class OrderReceiptIntegrationTest extends AbstractIntegrationTest {
         String repeatedResponse = receipt(orderId, customerAuth).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(json.readTree(repeatedResponse).path("data")).isEqualTo(data);
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NONE", value = {
+            "532750, 4321, 5327 **** **** 4321",
+            "53275012, 4321, 5327 **** **** 4321",
+            "532750, NONE, 5327 50** **** ****",
+            "NONE, 4321, **** **** **** 4321"})
+    void maskedCardNumberShowsOnlyStoredBinAndTrailingDigits(String bin, String lastFour, String expected)
+            throws Exception {
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        long paymentId = createPayment(orderId, 1, "APPROVED", 1500, "PaymentMethodCard");
+        jdbc.update("UPDATE payment SET card_bin = ?, card_last_four = ?, card_issuer = 'CARD_COMPANY_HYUNDAI' "
+                + "WHERE id = ?", bin, lastFour, paymentId);
+
+        receipt(orderId, customerAuth).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.maskedCardNumber").value(expected))
+                .andExpect(jsonPath("$.data.payment.cardBin").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.payment.cardIssuer").doesNotHaveJsonPath());
     }
 
     @Test

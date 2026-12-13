@@ -19,13 +19,10 @@ import java.util.Optional;
 public class PortOnePaymentVerificationService implements PortOnePaymentApi {
     private final PortOnePaymentRepository repository;
     private final PortOnePaymentClient client;
-    private final PortOneReviewChannel reviewChannel;
 
-    public PortOnePaymentVerificationService(PortOnePaymentRepository repository, PortOnePaymentClient client,
-                                              PortOneReviewChannel reviewChannel) {
+    public PortOnePaymentVerificationService(PortOnePaymentRepository repository, PortOnePaymentClient client) {
         this.repository = repository;
         this.client = client;
-        this.reviewChannel = reviewChannel;
     }
 
     @Override
@@ -87,9 +84,13 @@ public class PortOnePaymentVerificationService implements PortOnePaymentApi {
         }
     }
 
+    /** 심사용 결제는 생성 시점에 로컬로 즉시 승인되어 체크아웃을 다시 열 상태(READY/UNKNOWN)에 도달하지 않는다.
+     * 그런 상태에 도달한다면 실제 PG 체크아웃을 여는 대신 거부한다. */
     @Override
     public void requireCheckoutAvailable(Attempt attempt) {
-        if (attempt.appReview()) reviewChannel.requireTestChannel(attempt.storeId(), attempt.channelKey());
+        if (attempt.appReview()) {
+            throw new BusinessException(PaymentErrorCode.SETUP_NOT_READY);
+        }
     }
 
     @Override
