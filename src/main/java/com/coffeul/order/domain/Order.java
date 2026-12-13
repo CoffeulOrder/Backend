@@ -175,7 +175,7 @@ public class Order {
         order.schoolId = schoolId;
         order.subtotalAmount = subtotalAmount;
         order.discountAmount = discountAmount;
-        order.totalAmount = subtotalAmount - discountAmount;
+        order.totalAmount = LinePricing.totalOf(subtotalAmount, discountAmount);
         order.requestMemo = requestMemo;
         order.fulfillmentType = fulfillmentType;
         order.withdrawalLimitAgreedAt = withdrawalLimitAgreedAt;

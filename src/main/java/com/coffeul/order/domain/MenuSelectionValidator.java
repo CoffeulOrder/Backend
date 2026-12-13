@@ -40,7 +40,7 @@ public final class MenuSelectionValidator {
                     throw new InvalidOptionSelectionException(menuItem.id(), group.name());
                 }
                 selected.add(new SelectedOption(option.id(), group.name(), option.name(), option.priceDelta()));
-                totalDelta += option.priceDelta();
+                totalDelta = addDelta(totalDelta, option.priceDelta());
                 remaining.remove(option.id());
             }
         }
@@ -50,5 +50,14 @@ public final class MenuSelectionValidator {
             throw new InvalidOptionSelectionException(menuItem.id(), null);
         }
         return new Result(totalDelta, selected);
+    }
+
+    private static int addDelta(int totalDelta, int priceDelta) {
+        try {
+            return Math.addExact(totalDelta, priceDelta);
+        } catch (ArithmeticException e) {
+            throw new OrderAmountOverflowException(
+                    "옵션 추가금 합계가 int 범위를 넘음: 누적 " + totalDelta + " + 추가금 " + priceDelta, e);
+        }
     }
 }

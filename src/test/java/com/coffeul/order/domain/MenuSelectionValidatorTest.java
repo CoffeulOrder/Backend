@@ -63,4 +63,26 @@ class MenuSelectionValidatorTest {
         assertEquals(0, result.optionPriceDeltaSum());
         assertEquals(0, result.selectedOptions().size());
     }
+
+    @Test
+    void optionDeltaSumOverIntMaxThrows() {
+        // 1,500,000,000 + 1,500,000,000 = 3,000,000,000 → int로 감기면 음수가 된다
+        var first = new MenuItemView.OptionItemView(11L, 5L, "A", 1_500_000_000, false);
+        var second = new MenuItemView.OptionItemView(12L, 5L, "B", 1_500_000_000, false);
+        var group = new MenuItemView.OptionGroupView(5L, "추가", true, 2, 2, List.of(first, second));
+        var menu = new MenuItemView(7L, 1L, "옵션만큰메뉴", 0, false, List.of(group));
+
+        assertThrows(OrderAmountOverflowException.class,
+                () -> MenuSelectionValidator.validate(menu, List.of(11L, 12L)));
+    }
+
+    @Test
+    void optionDeltaSumExactlyIntMaxIsAllowed() {
+        var first = new MenuItemView.OptionItemView(11L, 5L, "A", 1_000_000_000, false);
+        var second = new MenuItemView.OptionItemView(12L, 5L, "B", 1_147_483_647, false);
+        var group = new MenuItemView.OptionGroupView(5L, "추가", true, 2, 2, List.of(first, second));
+        var menu = new MenuItemView(7L, 1L, "옵션경계메뉴", 0, false, List.of(group));
+
+        assertEquals(Integer.MAX_VALUE, MenuSelectionValidator.validate(menu, List.of(11L, 12L)).optionPriceDeltaSum());
+    }
 }

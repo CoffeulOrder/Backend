@@ -10,6 +10,7 @@ import com.coffeul.order.domain.InvalidOptionSelectionException;
 import com.coffeul.order.domain.LinePricing;
 import com.coffeul.order.domain.MenuSelectionValidator;
 import com.coffeul.order.domain.Order;
+import com.coffeul.order.domain.OrderAmountOverflowException;
 import com.coffeul.order.domain.OrderLine;
 import com.coffeul.order.domain.OrderLineOption;
 import com.coffeul.order.domain.OrderStatusHistory;
@@ -114,11 +115,16 @@ public class OrderCreateService {
                     StoreErrorCode.NOT_ACCEPTING_ORDERS.message(), Map.of("storeStatus", store.status()));
         }
 
-        List<LineDraft> drafts = buildDrafts(store, request.items());
-
+        // 금액 컬럼이 모두 INT라 옵션 합·단가·줄 금액·주문 합계가 int를 넘으면 감긴 값으로 결제가 열린다 — 저장 전에 거절한다.
+        List<LineDraft> drafts;
         int subtotal = 0;
-        for (LineDraft draft : drafts) {
-            subtotal += LinePricing.lineAmount(draft.unitPrice(), draft.quantity());
+        try {
+            drafts = buildDrafts(store, request.items());
+            for (LineDraft draft : drafts) {
+                subtotal = LinePricing.addToSubtotal(subtotal, draft.lineAmount());
+            }
+        } catch (OrderAmountOverflowException e) {
+            throw new BusinessException(OrderErrorCode.AMOUNT_TOO_LARGE);
         }
 
         String orderCode = OrderCodeGenerator.generate();
@@ -180,7 +186,8 @@ public class OrderCreateService {
                 List.of(new ApiResponse.FieldError(field, reason)));
     }
 
-    private record LineDraft(MenuItemView menu, int quantity, int unitPrice, MenuSelectionValidator.Result selection) {
+    private record LineDraft(MenuItemView menu, int quantity, int unitPrice, int lineAmount,
+                             MenuSelectionValidator.Result selection) {
     }
 
     private List<LineDraft> buildDrafts(StoreView store, List<OrderCreateRequest.Item> items) {
@@ -210,7 +217,8 @@ public class OrderCreateService {
                         Map.of("menuId", menu.id(), "optionGroup", e.optionGroupName() == null ? "" : e.optionGroupName()));
             }
             int unitPrice = LinePricing.unitPrice(menu.basePrice(), selection.optionPriceDeltaSum());
-            drafts.add(new LineDraft(menu, item.quantity(), unitPrice, selection));
+            drafts.add(new LineDraft(menu, item.quantity(), unitPrice,
+                    LinePricing.lineAmount(unitPrice, item.quantity()), selection));
         }
 
         if (!soldOut.isEmpty()) {
@@ -223,7 +231,6 @@ public class OrderCreateService {
     private List<OrderCreateResponse.LineItem> persistLinesAndBuildEcho(Long orderId, List<LineDraft> drafts) {
         List<OrderCreateResponse.LineItem> echo = new ArrayList<>();
         for (LineDraft draft : drafts) {
-            int lineAmount = LinePricing.lineAmount(draft.unitPrice(), draft.quantity());
             OrderLine line = OrderLine.of(orderId, draft.menu().id(), draft.menu().name(),
                     draft.menu().basePrice(), draft.unitPrice(), draft.quantity());
             line = orderLineRepository.save(line);
@@ -235,7 +242,7 @@ public class OrderCreateService {
                 optionNames.add(option.itemName());
             }
             echo.add(new OrderCreateResponse.LineItem(draft.menu().name(), optionNames, draft.unitPrice(),
-                    draft.quantity(), lineAmount));
+                    draft.quantity(), draft.lineAmount()));
         }
         return echo;
     }
