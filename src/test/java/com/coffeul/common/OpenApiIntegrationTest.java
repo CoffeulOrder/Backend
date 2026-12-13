@@ -48,6 +48,17 @@ class OpenApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void 주문_생성_400_응답_설명에_주문_금액_초과_코드가_들어있다() throws Exception {
+        String body = mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String description = objectMapper.readTree(body).path("paths").path("/api/v1/orders").path("post")
+                .path("responses").path("400").path("description").asText();
+
+        assertThat(description).contains("OD012");
+    }
+
+    @Test
     void Swagger_UI가_뜬다() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html"))
                 .andExpect(status().isOk());

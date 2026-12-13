@@ -5,6 +5,8 @@ import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.response.ApiResponse;
 import com.coffeul.order.application.OrderCreateService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +27,12 @@ public class OrderController {
     }
 
     @PostMapping("/api/v1/orders")
+    @Operation(summary = "주문 생성 (MS-16)")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+                    description = "입력·정책 위반 — 메뉴 누락 (C001), 옵션 선택 오류 (OD003), 수량 초과 (OD004), "
+                            + "주문 취소 제한 미동의 (OD007), 단가·줄 금액·합계가 int 범위를 넘는 주문 금액 (OD012)")
+    })
     public ResponseEntity<ApiResponse<OrderCreateResponse>> create(
             AuthUser authUser,
             @RequestHeader("Idempotency-Key") String idempotencyKey,

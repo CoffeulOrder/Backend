@@ -63,4 +63,63 @@ class MenuSelectionValidatorTest {
         assertEquals(0, result.optionPriceDeltaSum());
         assertEquals(0, result.selectedOptions().size());
     }
+
+    @Test
+    void optionDeltaSumOverIntMaxThrows() {
+        // 1,500,000,000 + 1,500,000,000 = 3,000,000,000 → int로 감기면 음수가 된다
+        var first = new MenuItemView.OptionItemView(11L, 5L, "A", 1_500_000_000, false);
+        var second = new MenuItemView.OptionItemView(12L, 5L, "B", 1_500_000_000, false);
+        var group = new MenuItemView.OptionGroupView(5L, "추가", true, 2, 2, List.of(first, second));
+        var menu = new MenuItemView(7L, 1L, "옵션만큰메뉴", 0, false, List.of(group));
+
+        assertThrows(OrderAmountOverflowException.class,
+                () -> MenuSelectionValidator.validate(menu, List.of(11L, 12L)));
+    }
+
+    @Test
+    void optionDeltaSumExactlyIntMaxIsAllowed() {
+        var first = new MenuItemView.OptionItemView(11L, 5L, "A", 1_000_000_000, false);
+        var second = new MenuItemView.OptionItemView(12L, 5L, "B", 1_147_483_647, false);
+        var group = new MenuItemView.OptionGroupView(5L, "추가", true, 2, 2, List.of(first, second));
+        var menu = new MenuItemView(7L, 1L, "옵션경계메뉴", 0, false, List.of(group));
+
+        assertEquals(Integer.MAX_VALUE, MenuSelectionValidator.validate(menu, List.of(11L, 12L)).optionPriceDeltaSum());
+    }
+
+    @Test
+    void selectOptionsChecksRulesWithoutSummingPrices() {
+        // 접수 가능 여부 재검사는 합계가 필요 없다 — 추가금 합이 int를 넘어도 선택 규칙만 보고 통과해야 한다
+        var first = new MenuItemView.OptionItemView(11L, 5L, "A", 1_500_000_000, false);
+        var second = new MenuItemView.OptionItemView(12L, 5L, "B", 1_500_000_000, false);
+        var group = new MenuItemView.OptionGroupView(5L, "추가", true, 2, 2, List.of(first, second));
+        var menu = new MenuItemView(7L, 1L, "옵션만큰메뉴", 0, false, List.of(group));
+
+        var selected = MenuSelectionValidator.selectOptions(menu, List.of(11L, 12L));
+
+        assertEquals(2, selected.size());
+        assertEquals("A", selected.get(0).itemName());
+        assertEquals("B", selected.get(1).itemName());
+    }
+
+    @Test
+    void selectOptionsStillEnforcesSelectionRules() {
+        assertThrows(InvalidOptionSelectionException.class,
+                () -> MenuSelectionValidator.selectOptions(americano(SIZE_L_SOLD_OUT), List.of(1L, 4L)));
+        assertThrows(InvalidOptionSelectionException.class,
+                () -> MenuSelectionValidator.selectOptions(americano(SIZE_L), List.of(1L)));
+    }
+
+    @Test
+    void invalidSelectionIsReportedBeforeOptionSumOverflow() {
+        // 첫 그룹의 추가금 합이 int를 넘고 둘째 그룹의 선택이 잘못돼도, 선택 오류(OD003 쪽)를 먼저 낸다
+        var big1 = new MenuItemView.OptionItemView(21L, 8L, "A", 1_500_000_000, false);
+        var big2 = new MenuItemView.OptionItemView(22L, 8L, "B", 1_500_000_000, false);
+        var overflowGroup = new MenuItemView.OptionGroupView(8L, "추가", true, 2, 2, List.of(big1, big2));
+        var requiredGroup = new MenuItemView.OptionGroupView(9L, "필수", true, 1, 1,
+                List.of(new MenuItemView.OptionItemView(23L, 9L, "X", 0, false)));
+        var menu = new MenuItemView(7L, 1L, "복합메뉴", 0, false, List.of(overflowGroup, requiredGroup));
+
+        assertThrows(InvalidOptionSelectionException.class,
+                () -> MenuSelectionValidator.validate(menu, List.of(21L, 22L)));
+    }
 }

@@ -70,7 +70,8 @@ class OrderPaymentPlacement {
                         Map.of("soldOutItems", List.of(Map.of("menuId", menu.id(), "name", menu.name()))));
             }
             try {
-                MenuSelectionValidator.validate(menu, options.findByOrderLineId(line.getId()).stream()
+                // 합계는 주문 시점에 확정됐다. 접수 가능 여부만 보므로 금액을 합산하지 않는 검사를 쓴다.
+                MenuSelectionValidator.selectOptions(menu, options.findByOrderLineId(line.getId()).stream()
                         .map(OrderLineOption::getOptionItemId).toList());
             } catch (InvalidOptionSelectionException ex) {
                 throw new BusinessException(OrderErrorCode.INVALID_OPTION_SELECTION);

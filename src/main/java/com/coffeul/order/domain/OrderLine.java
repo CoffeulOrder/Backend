@@ -49,7 +49,7 @@ public class OrderLine {
         line.basePriceSnapshot = basePriceSnapshot;
         line.unitPrice = unitPrice;
         line.quantity = (short) quantity;
-        line.lineAmount = unitPrice * quantity;
+        line.lineAmount = LinePricing.lineAmount(unitPrice, quantity);
         return line;
     }
 
