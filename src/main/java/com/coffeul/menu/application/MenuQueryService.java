@@ -64,7 +64,7 @@ public class MenuQueryService {
 
         Set<Long> idsWithOptions = items.isEmpty()
                 ? Set.of()
-                : optionGroupRepository.findByMenuItemIdInOrderBySortOrder(items.stream().map(MenuItem::getId).toList())
+                : optionGroupRepository.findActiveByMenuItemIds(items.stream().map(MenuItem::getId).toList())
                         .stream().map(OptionGroup::getMenuItemId).collect(java.util.stream.Collectors.toSet());
 
         // 카테고리로 걸러 볼 때도 인기 순위는 매장 전체의 노출 메뉴를 기준으로 한다.

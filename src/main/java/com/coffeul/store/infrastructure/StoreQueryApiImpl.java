@@ -6,6 +6,8 @@ import com.coffeul.store.api.StoreView;
 import com.coffeul.store.domain.Merchant;
 import com.coffeul.store.domain.Store;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -33,6 +35,12 @@ public class StoreQueryApiImpl implements StoreQueryApi {
             return new StoreView(s.getId(), s.getName(), s.getStatus(), s.getSchoolId(), commissionRate,
                     s.getCreatedAt(), s.isAppReview());
         });
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<String> findStatusForShare(Long storeId) {
+        return storeRepository.findStatusForShare(storeId);
     }
 
     @Override
