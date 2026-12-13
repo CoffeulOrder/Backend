@@ -40,7 +40,9 @@ INSERT INTO `staff_store` (`staff_account_id`, `store_id`) VALUES (@staff_id, @s
 INSERT INTO `staff_account` (`merchant_id`, `role`, `login_id`, `password_hash`, `name`) VALUES
   (NULL, 'ADMIN', 'dev-admin', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 관리자');
 
-INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`)
-VALUES (@school_id, 'dev-member@g.eulji.ac.kr', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 회원');
+-- 학생 인증을 마친 상태로 넣는다. 인증 시각이 없거나 현재 학기 시작 이전이면 로그인이 AUTH_006으로 막힌다.
+-- 학기 경계(3/1, 9/1)가 지나면 다시 막히므로, 그때는 `docker compose down -v` 후 다시 띄워 시드를 새로 넣는다.
+INSERT INTO `member` (`school_id`, `email`, `password_hash`, `name`, `student_verified_at`)
+VALUES (@school_id, 'dev-member@g.eulji.ac.kr', '$2y$10$a8er2ny8gb/WqGa/NTBYg.UYpBN3KsuD2bjcW7YgcezQmfSe9EmJi', '[DEV] 회원', UTC_TIMESTAMP(6));
 
 COMMIT;
