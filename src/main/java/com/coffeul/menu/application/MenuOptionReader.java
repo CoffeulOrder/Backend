@@ -30,13 +30,13 @@ class MenuOptionReader {
         if (menuIds.isEmpty()) {
             return Map.of();
         }
-        List<OptionGroup> groups = optionGroupRepository.findByMenuItemIdInOrderBySortOrderAscIdAsc(menuIds);
+        List<OptionGroup> groups = optionGroupRepository.findActiveByMenuItemIds(menuIds);
         if (groups.isEmpty()) {
             return Map.of();
         }
 
         List<Long> groupIds = groups.stream().map(OptionGroup::getId).toList();
-        Map<Long, List<OptionItem>> optionsByGroup = optionItemRepository.findByOptionGroupIdInOrderBySortOrderAscIdAsc(groupIds)
+        Map<Long, List<OptionItem>> optionsByGroup = optionItemRepository.findActiveByOptionGroupIds(groupIds)
                 .stream()
                 .collect(Collectors.groupingBy(OptionItem::getOptionGroupId));
 

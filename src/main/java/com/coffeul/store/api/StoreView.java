@@ -9,4 +9,8 @@ public record StoreView(Long id, String name, String status, Long schoolId, BigD
     public boolean isOpen() {
         return "OPEN".equals(status);
     }
+
+    public boolean isClosed() {
+        return "CLOSED".equals(status);
+    }
 }
