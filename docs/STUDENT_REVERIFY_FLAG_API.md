@@ -19,8 +19,8 @@
 
 | 경로 | 동작 |
 | --- | --- |
-| 스케줄러 | 활성 계정 중 `student_verified_at`이 없거나 현재 학기 시작 이전이면 `true` |
-| 스케줄러 | 표시가 `true`인데 현재 학기에 인증한 계정은 `false` |
+| 스케줄러 · 서버 기동 | 활성 계정 중 `student_verified_at`이 없거나 현재 학기 시작 이전이면 `true` |
+| 스케줄러 · 서버 기동 | 표시가 `true`인데 현재 학기에 인증한 계정은 `false` |
 | 재인증 성공 (`Member.recordStudentVerification`) | `false` |
 | 탈퇴 (`Member.withdraw`) | `false` |
 | 신규 가입 | `false` (가입 시 인증을 마친 상태) |
@@ -28,8 +28,10 @@
 - 탈퇴 계정과 앱 심사 계정(`app_review`이면서 인증 시각이 있는 계정, 로그인 학기 검사를 건너뛴다)은 표시하지 않는다.
 - 스케줄러는 매일 00:05 KST에 돈다. 학기 경계가 아닌 날은 바꿀 행이 없고, 같은 시각에 여러 번 돌려도 결과가 같다.
   경계 시각에 서버가 내려가 있었어도 다음 실행이 이어서 맞춘다.
+- 서버가 뜬 직후(`ApplicationReadyEvent`)에도 한 번 맞춘다. 표시 컬럼은 `DEFAULT FALSE`로 배포되므로, 이 보정이 없으면 배포 뒤 첫 00:05 전까지
+  기존 계정이 모두 "인증 완료"로 보인다. 보정이 실패해도 서버 기동은 막지 않고(트랜잭션을 롤백하고 로그만 남긴다) 다음 정기 실행이 같은 일을 한다.
 - 설정: `coffeul.student-reverify.reconcile-cron` (기본 `0 5 0 * * *`), 시간대 `coffeul.business-zone` (기본 `Asia/Seoul`).
-- 목록은 마지막 스케줄러 실행 기준이다. 경계 직후 00:05 전에는 이전 학기 기준으로 보일 수 있다.
+- 목록은 마지막 보정(스케줄러 또는 서버 기동) 기준이다. 경계 직후 00:05 전에는 이전 학기 기준으로 보일 수 있다.
 
 ## GET /api/v1/admin/members/student-reverification
 
