@@ -3,6 +3,7 @@ package com.coffeul.order;
 import com.coffeul.AbstractIntegrationTest;
 import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.infrastructure.JwtAccessTokenService;
+import com.coffeul.payment.api.PaymentPreparationApi;
 import com.coffeul.support.TestFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -21,6 +23,11 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,6 +49,8 @@ class OrderAmountOverflowIntegrationTest extends AbstractIntegrationTest {
     private ObjectMapper objectMapper;
     @Autowired
     private JwtAccessTokenService jwtAccessTokenService;
+    @MockitoSpyBean
+    private PaymentPreparationApi paymentPreparation;
 
     private TestFixtures fixtures;
     private long schoolId;
@@ -121,6 +130,8 @@ class OrderAmountOverflowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.totalAmount").value(Integer.MAX_VALUE));
         assertThat(fixtures.countOrdersByMember(memberId)).isEqualTo(1);
+        // 양성 대조: 정상 주문은 실제로 이 포트를 부르므로, 거절 쪽 never() 단언이 빈 검사가 아님을 보인다.
+        verify(paymentPreparation).prepareFirstAttempt(any(), any(), any(), eq(Integer.MAX_VALUE));
     }
 
     private ResultActions order(List<Map<String, Object>> items) throws Exception {
@@ -140,6 +151,8 @@ class OrderAmountOverflowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value(AMOUNT_TOO_LARGE_CODE))
                 .andExpect(jsonPath("$.message").value("주문 금액이 너무 커요. 메뉴나 수량을 줄여주세요."));
         assertThat(fixtures.countOrdersByMember(memberId)).isZero();
+        // 기본 가짜 게이트웨이는 결제 행을 만들지 않아 행 수만으로는 안 보인다 — 결제 준비 포트를 직접 확인한다.
+        verify(paymentPreparation, never()).prepareFirstAttempt(any(), any(), any(), anyInt());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM `payment` p JOIN `orders` o ON o.id = p.order_id WHERE o.member_id = ?",
                 Integer.class, memberId)).isZero();

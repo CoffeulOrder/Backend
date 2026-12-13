@@ -279,6 +279,46 @@ class UnplaceablePaymentIntegrationTest extends AbstractIntegrationTest {
         assertThat(refundCount(order)).isZero();
     }
 
+    /**
+     * 주문 뒤 DB의 옵션 추가금이 비정상적으로 커져 선택 옵션 합이 int를 넘어도, 접수 가능 여부(품절·선택 규칙) 검사는
+     * 합계를 쓰지 않는다. 주문 시점 금액으로 이미 정상 결제된 주문이라 500으로 롤백하거나 거절·환불하면 안 된다.
+     */
+    @Test
+    void optionPriceOverflowAfterOrderingDoesNotBreakAppConfirmation() throws Exception {
+        var order = createOrderWhoseOptionPricesOverflowLater();
+        paid(order);
+
+        confirm(order, customer).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REQUESTED"));
+
+        assertThat(orderStatus(order)).isEqualTo("REQUESTED");
+        assertThat(paymentStatus(order)).isEqualTo("APPROVED");
+        assertThat(refundCount(order)).isZero();
+        assertThat(jdbc.queryForObject("SELECT total_amount FROM orders WHERE id=?", Integer.class, order.id())).isEqualTo(AMOUNT);
+    }
+
+    @Test
+    void optionPriceOverflowAfterOrderingDoesNotBreakWebhookConfirmation() throws Exception {
+        var order = createOrderWhoseOptionPricesOverflowLater();
+        paid(order);
+
+        webhook(order, STORE).andExpect(status().isNoContent());
+
+        assertThat(orderStatus(order)).isEqualTo("REQUESTED");
+        assertThat(paymentStatus(order)).isEqualTo("APPROVED");
+        assertThat(refundCount(order)).isZero();
+    }
+
+    private Checkout createOrderWhoseOptionPricesOverflowLater() throws Exception {
+        long twoPickMenuId = fixtures.createMenuItem(storeId, "토핑라떼", AMOUNT, false);
+        long toppingGroup = fixtures.createOptionGroup(twoPickMenuId, "토핑", "EXTRA", true, 2, 2);
+        long first = fixtures.createOptionItem(toppingGroup, "샷", 0, false);
+        long second = fixtures.createOptionItem(toppingGroup, "시럽", 0, false);
+        var order = createOrder(twoPickMenuId, List.of(first, second));
+        // 1,500,000,000 + 1,500,000,000 = 3,000,000,000 > Integer.MAX_VALUE
+        jdbc.update("UPDATE option_item SET price_delta=1500000000 WHERE id IN (?, ?)", first, second);
+        return order;
+    }
+
     @Test
     void schemaStillRequiresPickupFieldsForAcceptedOrdersAndValidRejectedMetadata() throws Exception {
         var order = createOrder();
@@ -315,10 +355,14 @@ class UnplaceablePaymentIntegrationTest extends AbstractIntegrationTest {
     }
 
     private Checkout createOrder() throws Exception {
+        return createOrder(menuId, List.of(optionId));
+    }
+
+    private Checkout createOrder(long orderedMenuId, List<Long> orderedOptionIds) throws Exception {
         String body = mvc.perform(post("/api/v1/orders").header("Authorization", customer)
                         .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("storeId", storeId, "withdrawalLimitAgreed", true,
-                                "items", List.of(Map.of("menuId", menuId, "quantity", 1, "optionItemIds", List.of(optionId)))))))
+                                "items", List.of(Map.of("menuId", orderedMenuId, "quantity", 1, "optionItemIds", orderedOptionIds))))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         var data = mapper.readTree(body).path("data");
         return new Checkout(data.path("orderId").asLong(), data.at("/payment/portOne/paymentId").asText());
