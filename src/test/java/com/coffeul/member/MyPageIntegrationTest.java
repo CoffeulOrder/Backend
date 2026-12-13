@@ -170,6 +170,17 @@ class MyPageIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void 재인증_필요_표시가_남은_계정이_탈퇴하면_표시도_꺼진다() throws Exception {
+        long memberId = fixtures.createMemberWithPassword(schoolId, uniqueEmail(), "coffee1234", "ACTIVE");
+        jdbcTemplate.update("UPDATE `member` SET `student_reverify_required` = TRUE WHERE `id` = ?", memberId);
+
+        withdraw(memberId, bearerFor(memberId), "coffee1234").andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT `student_reverify_required` FROM `member` WHERE `id` = ?", Boolean.class, memberId)).isFalse();
+    }
+
+    @Test
     void 진행_중_주문이_있으면_U005와_주문_수를_돌려준다() throws Exception {
         long memberId = fixtures.createMemberWithPassword(schoolId, uniqueEmail(), "coffee1234", "ACTIVE");
         long merchantId = fixtures.createMerchant(String.valueOf(System.nanoTime()).substring(0, 10),

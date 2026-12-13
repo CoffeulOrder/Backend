@@ -74,16 +74,7 @@ class StudentTermIntegrationTest extends AbstractIntegrationTest {
         login(Map.of("email", email, "password", PASSWORD)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH_006"));
 
-        AtomicReference<String> code = new AtomicReference<>();
-        doAnswer(call -> { code.set(call.getArgument(2)); return null; })
-                .when(mail).send(eq(email), eq(VerificationPurpose.STUDENT_REVERIFY), anyString());
-        mvc.perform(post("/api/v1/verifications/email").contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("email", email, "purpose", "STUDENT_REVERIFY"))))
-                .andExpect(status().isOk());
-        assertThat(code.get()).isNotBlank();
-        String proof = field(mvc.perform(post("/api/v1/verifications/email/confirm").contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("email", email, "purpose", "STUDENT_REVERIFY", "code", code.get()))))
-                .andExpect(status().isOk()), "verificationToken");
+        String proof = issueReverificationProof();
 
         login(Map.of("email", email, "password", "wrong-password", "verificationToken", proof))
                 .andExpect(status().isUnauthorized());
@@ -91,6 +82,37 @@ class StudentTermIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk()), "refreshToken");
         requestRefresh(token).andExpect(status().isOk());
         login(Map.of("email", email, "password", PASSWORD)).andExpect(status().isOk());
+    }
+
+    @Test
+    void 재인증에_성공하면_재인증_필요_표시가_꺼지고_실패한_시도는_표시를_건드리지_않는다() throws Exception {
+        jdbc.update("UPDATE member SET student_verified_at=NULL, student_reverify_required=TRUE WHERE id=?", memberId);
+        String proof = issueReverificationProof();
+
+        login(Map.of("email", email, "password", "wrong-password", "verificationToken", proof))
+                .andExpect(status().isUnauthorized());
+        assertThat(reverifyRequired()).isTrue();
+
+        login(Map.of("email", email, "password", PASSWORD, "verificationToken", proof)).andExpect(status().isOk());
+        assertThat(reverifyRequired()).isFalse();
+    }
+
+    private String issueReverificationProof() throws Exception {
+        AtomicReference<String> code = new AtomicReference<>();
+        doAnswer(call -> { code.set(call.getArgument(2)); return null; })
+                .when(mail).send(eq(email), eq(VerificationPurpose.STUDENT_REVERIFY), anyString());
+        mvc.perform(post("/api/v1/verifications/email").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("email", email, "purpose", "STUDENT_REVERIFY"))))
+                .andExpect(status().isOk());
+        assertThat(code.get()).isNotBlank();
+        return field(mvc.perform(post("/api/v1/verifications/email/confirm").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("email", email, "purpose", "STUDENT_REVERIFY", "code", code.get()))))
+                .andExpect(status().isOk()), "verificationToken");
+    }
+
+    private boolean reverifyRequired() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT student_reverify_required FROM member WHERE id=?", Boolean.class, memberId));
     }
 
     private ResultActions login(Map<String, String> request) throws Exception {
