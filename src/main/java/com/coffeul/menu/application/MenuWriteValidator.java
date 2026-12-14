@@ -26,6 +26,8 @@ final class MenuWriteValidator {
 
     static final int NAME_MAX = 50;
     static final int DESCRIPTION_MAX = 255;
+    /** PortOne이 0원 결제를 거절하므로 메뉴 기본가는 1원 이상이다. 옵션 추가금({@code priceDelta})은 0원도 된다. */
+    static final int PRICE_MIN = 1;
     static final int PRICE_MAX = 999_999;
     static final int GROUP_NAME_MAX = 30;
     static final int OPTION_NAME_MAX = 30;
@@ -40,8 +42,8 @@ final class MenuWriteValidator {
         List<FieldError> errors = new ArrayList<>();
         String name = requiredText(request.name(), "name", "메뉴 이름", NAME_MAX, errors);
         Integer price = request.price();
-        if (price == null || price < 0 || price > PRICE_MAX) {
-            errors.add(new FieldError("price", "가격은 0원 이상 999,999원 이하로 입력해주세요."));
+        if (price == null || price < PRICE_MIN || price > PRICE_MAX) {
+            errors.add(new FieldError("price", "가격은 1원 이상 999,999원 이하로 입력해주세요."));
         }
         String description = optionalText(request.description(), "description", "설명", DESCRIPTION_MAX, errors);
         if (creating && request.categoryId() == null) {

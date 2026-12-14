@@ -144,7 +144,7 @@ class StaffMenuEditIntegrationTest extends AbstractStaffMenuEditTest {
 
     @Test
     void createWithoutOptionalFieldsUsesDefaults() throws Exception {
-        var body = obj("name", "단순 메뉴", "price", 0, "categoryId", categoryId);
+        var body = obj("name", "단순 메뉴", "price", 1000, "categoryId", categoryId);
         ownerSend(HttpMethod.POST, MENUS, body, storeId)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"))
@@ -152,6 +152,17 @@ class StaffMenuEditIntegrationTest extends AbstractStaffMenuEditTest {
                 .andExpect(jsonPath("$.data.imageKey").doesNotExist())
                 .andExpect(jsonPath("$.data.imageUrl").doesNotExist())
                 .andExpect(jsonPath("$.data.optionGroups").isEmpty());
+    }
+
+    @Test
+    void aPriceOfOneWonIsTheLowestAcceptedPrice() throws Exception {
+        ownerSend(HttpMethod.POST, MENUS, menuBody("1원 메뉴", 1), storeId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.price").value(1));
+        long menuId = createMenu("수정할 메뉴", 3000);
+        ownerSend(HttpMethod.PUT, MENUS + "/{menuId}", obj("name", "수정할 메뉴", "price", 1), storeId, menuId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.price").value(1));
     }
 
     @Test
@@ -171,6 +182,8 @@ class StaffMenuEditIntegrationTest extends AbstractStaffMenuEditTest {
                 invalid("이름 51자", "name", body -> body.put("name", longName)),
                 invalid("이름 없음", "name", body -> body.remove("name")),
                 invalid("가격 음수", "price", body -> body.put("price", -1)),
+                // PortOne이 0원 결제를 거절해서 0원 메뉴로는 주문을 끝낼 수 없다. 메뉴 가격은 1원 이상이어야 한다.
+                invalid("가격 0원", "price", body -> body.put("price", 0)),
                 invalid("가격 상한 초과", "price", body -> body.put("price", 1_000_000)),
                 invalid("가격 없음", "price", body -> body.remove("price")),
                 invalid("설명 256자", "description", body -> body.put("description", longDescription)),

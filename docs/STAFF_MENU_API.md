@@ -184,7 +184,7 @@ Bearer 인증이 필요하다. 성공은 200이며 공통 응답의 `data`는 �
 | --- | --- | --- |
 | 메뉴 이름 | 1~50자(앞뒤 공백 제거) | DB `menu_item.name` 50. 앱 입력은 20자지만 시드 메뉴 이름이 더 길 수 있어 서버는 DB 폭까지 |
 | 설명 | 255자 이하(빈 값 = 없음) | DB 255 (앱 60자) |
-| 가격 | 0~999,999원 | 앱 6자리, DB `base_price >= 0` |
+| 가격 | 1~999,999원 | 앱 6자리. 0원은 PortOne이 0원 결제를 거절해 받지 않는다(DB `base_price >= 0` 제약은 그대로). 이미 0원으로 저장된 메뉴는 수정할 때 가격을 올려야 한다 |
 | 분류 | 생성 필수, 이 매장의 분류 | `menu_item_category` |
 | `imageKey` | **새로 지정하는 키**는 `menus/{storeId}/{uuid}.{jpg|png|webp}` 형식이고 **이 매장 키**. 수정에서 그 메뉴에 저장된 키와 같으면 검사하지 않는다 | `MenuImageKeys.belongsToStore` |
 | 옵션 그룹 | 메뉴당 **사용 중인 그룹 10개 이하**(제거된 그룹은 세지 않음. `POST /option-groups`도 같은 한도라 넘으면 400·`C001`, `errors[].field`=`menuIds`, 아무것도 만들지 않음), 이름 1~30자, 메뉴 안에서 이름 겹침 불가, `required` 필수 | DB `option_group.name` 30 |
