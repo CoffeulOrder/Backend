@@ -8,8 +8,13 @@ public interface StaffRefundApi {
 
     boolean hasRequest(Long orderId, String clientIdempotencyKey);
 
+    boolean hasRemainingRefundRequest(Long orderId, String clientIdempotencyKey);
+
     Submission request(Long orderId, Long staffId, int amount, String reason, String customerMemo,
                        String clientIdempotencyKey, Instant readyAt, Instant now);
+
+    Submission refundRemaining(Long orderId, Long staffId, String reason, String customerMemo,
+                               String clientIdempotencyKey, Instant readyAt, Instant now);
 
     record Summary(Instant approvedAt, Instant readyAt, int policyHours, Instant refundableUntil, int totalAmount,
                    int refundedAmount, int pendingAmount, int remainingAmount, boolean withinWindow,
