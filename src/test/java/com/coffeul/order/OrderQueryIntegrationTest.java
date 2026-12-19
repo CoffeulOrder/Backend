@@ -315,6 +315,26 @@ class OrderQueryIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void 주문_상세_항목에는_재주문에_쓸_메뉴와_옵션_ID가_담긴다() throws Exception {
+        long sizeGroupId = fixtures.createOptionGroup(menuItemId, "크기", "SIZE", false, 0, 1);
+        long largeId = fixtures.createOptionItem(sizeGroupId, "L", 500, false);
+        long orderId = fixtures.createOrder(memberId, storeId, schoolId, "COMPLETED");
+        long lineId = fixtures.createOrderLine(orderId, menuItemId, "아메리카노", 2000, 1);
+        fixtures.createOrderLineOption(lineId, optionItemId, "온도", "ICE");
+        fixtures.createOrderLineOption(lineId, largeId, "크기", "L");
+        fixtures.createOrderLine(orderId, menuItemId, "아메리카노", 2000, 1);
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", orderId).header("Authorization", customerAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].menuId").value(menuItemId))
+                .andExpect(jsonPath("$.data.items[0].optionItemIds.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].optionItemIds[0]").value(optionItemId))
+                .andExpect(jsonPath("$.data.items[0].optionItemIds[1]").value(largeId))
+                .andExpect(jsonPath("$.data.items[0].options[1]").value("L"))
+                .andExpect(jsonPath("$.data.items[1].optionItemIds.length()").value(0));
+    }
+
+    @Test
     void aheadCount는_같은_매장에서_나보다_먼저_접수된_대기_주문만_센다() throws Exception {
         Instant base = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         long ahead1 = orderWithLine(otherMemberId, storeId, "REQUESTED", "아메리카노");

@@ -36,6 +36,10 @@ public class Member {
     @Column(name = "student_verified_at")
     private Instant studentVerifiedAt;
 
+    /** 학기 경계 스케줄러가 비춰 두는 저장값. 로그인 차단의 기준은 아니고 관리자 목록 조회용이다. */
+    @Column(name = "student_reverify_required", nullable = false)
+    private boolean studentReverifyRequired;
+
     @Column(name = "app_review", nullable = false, updatable = false)
     private boolean appReview;
 
@@ -107,6 +111,11 @@ public class Member {
 
     public void recordStudentVerification(Instant verifiedAt) {
         this.studentVerifiedAt = verifiedAt;
+        this.studentReverifyRequired = false;
+    }
+
+    public boolean isStudentReverifyRequired() {
+        return studentReverifyRequired;
     }
 
     public String getStatus() {
@@ -160,6 +169,7 @@ public class Member {
         this.name = "탈퇴회원";
         this.nickname = null;
         this.studentVerifiedAt = null;
+        this.studentReverifyRequired = false;
         this.status = "WITHDRAWN";
         this.withdrawnAt = now;
         this.failedLoginCount = 0;

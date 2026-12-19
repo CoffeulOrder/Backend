@@ -28,7 +28,8 @@ public class StoreController {
     public ApiResponse<List<StoreSummaryResponse>> list(AuthUser authUser) {
         Long schoolId = customerSchoolId(authUser);
         List<StoreSummaryResponse> stores = storeQueryService.listBySchool(schoolId, authUser.id()).stream()
-                .map(store -> new StoreSummaryResponse(store.getId(), store.getName(), store.getLocation(), store.getStatus()))
+                .map(store -> new StoreSummaryResponse(store.getId(), store.getName(), store.getLocation(), store.getStatus(),
+                        store.getLatitude(), store.getLongitude()))
                 .toList();
         return ApiResponse.success("매장 목록을 불러왔어요.", stores);
     }
@@ -50,7 +51,7 @@ public class StoreController {
                 merchant.getBusinessName(), merchant.getRepresentativeName(), merchant.getBusinessRegNo(),
                 merchant.getBusinessAddress(), merchant.getContactPhone(), merchant.getMailOrderRegNo());
         return new StoreDetailResponse(store.getId(), store.getName(), store.getLocation(), store.getStatus(),
-                store.getNotice(), businessHours, seller);
+                store.getNotice(), businessHours, seller, store.getLatitude(), store.getLongitude());
     }
 
     private StoreDetailResponse.BusinessHourItem toBusinessHourItem(StoreBusinessHour hour) {

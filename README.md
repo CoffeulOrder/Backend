@@ -47,9 +47,12 @@ docker compose down               # 끄기 (데이터는 남음). 데이터까�
 | 고객 | `dev-member@g.eulji.ac.kr` | `POST /api/v1/auth/login` (`email`, `password`) | 학교 = 을지대 |
 | 사장님 | `dev-owner` | `POST /api/v1/auth/staff/login` (`loginId`, `password`) | 범석관점 · 뉴밀레니엄관점 |
 | 직원 | `dev-staff` | `POST /api/v1/auth/staff/login` | 범석관점만 |
+| 관리자 | `dev-admin` | `POST /api/v1/auth/staff/login` | 관리자 웹 연동용(전용 API는 아직 없음) |
 
 - 메뉴는 두 매장 모두 공식 메뉴 41개(`db/seed/menu-seed.sql`)가 들어 있다. `docker/dev-seed/dev-seed.sql`은 **로컬 전용**이고 운영 DB에 넣지 않는다 — Flyway 마이그레이션이 아니다.
 - 서버 코드를 바꾸면 `docker compose up --build -d`로 다시 빌드한다.
+- 시드는 처음 한 번만 들어간다. 계정이 추가된 뒤(예: `dev-admin`)에는 `docker compose down -v` 후 다시 띄운다.
+- `http://localhost:3000`에서 띄운 관리자 웹은 바로 호출할 수 있다. 다른 출처면 `ADMIN_WEB_ALLOWED_ORIGINS=<출처> docker compose up -d`.
 
 ## 통합 테스트 (Testcontainers)
 

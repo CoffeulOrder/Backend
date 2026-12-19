@@ -1,5 +1,6 @@
 package com.coffeul.auth.presentation;
 
+import com.coffeul.auth.api.AuthUser;
 import com.coffeul.auth.application.LogoutService;
 import com.coffeul.auth.application.MemberLoginService;
 import com.coffeul.auth.application.StaffLoginService;
@@ -75,8 +76,8 @@ public class AuthController {
     public ResponseEntity<ApiResponse<Void>> logout(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody LogoutRequest request) {
-        jwtAccessTokenService.decode(bearerToken(authorization));
-        logoutService.logout(request.refreshToken());
+        AuthUser user = jwtAccessTokenService.decode(bearerToken(authorization));
+        logoutService.logout(user, request.refreshToken());
         return ResponseEntity.ok(ApiResponse.success("로그아웃했어요."));
     }
 

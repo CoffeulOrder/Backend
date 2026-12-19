@@ -40,11 +40,15 @@ public class StoreStatusService {
                 .orElseThrow(() -> new BusinessException(StoreErrorCode.NOT_FOUND));
         storeAccessPolicy.check(staff, storeId);
 
-        if (Store.STATUS_CLOSED.equals(status) && !force) {
-            long activeOrderCount = storeActiveOrderCountPort.countActiveOrders(storeId);
+        if (Store.STATUS_CLOSED.equals(status)) {
+            long activeOrderCount = storeActiveOrderCountPort.countActiveOrders(storeId, !force);
             if (activeOrderCount > 0) {
+                // 수락한 뒤의 주문이 남았으면 force로도 못 닫으니 "그래도 마감할까요?"라고 묻지 않는다.
+                String message = storeActiveOrderCountPort.countActiveOrders(storeId, false) > 0
+                        ? "만들고 있거나 픽업을 기다리는 주문이 있어 마감할 수 없어요."
+                        : StoreErrorCode.ACTIVE_ORDERS_REMAIN.message();
                 throw BusinessException.withData(StoreErrorCode.ACTIVE_ORDERS_REMAIN,
-                        StoreErrorCode.ACTIVE_ORDERS_REMAIN.message(), Map.of("activeOrderCount", activeOrderCount));
+                        message, Map.of("activeOrderCount", activeOrderCount));
             }
         }
 

@@ -6,6 +6,7 @@ import com.coffeul.common.error.BusinessException;
 import com.coffeul.common.error.CommonErrorCode;
 import com.coffeul.common.response.ApiResponse;
 import com.coffeul.order.api.OrderAheadCountChangedEvent;
+import com.coffeul.order.api.OrderRejectedEvent;
 import com.coffeul.order.domain.InvalidOrderTransitionException;
 import com.coffeul.order.domain.Order;
 import com.coffeul.order.domain.OrderRejectReason;
@@ -91,6 +92,7 @@ public class OrderRejectionService {
         orders.save(order);
         history.save(OrderStatusHistory.transitioned(orderId, Order.STATUS_REQUESTED, Order.STATUS_REJECTED,
                 "STAFF", staff.id(), detail == null ? reasonCode : detail));
+        eventPublisher.publishEvent(new OrderRejectedEvent(order.getId(), order.getMemberId(), reason.name()));
         eventPublisher.publishEvent(
                 new OrderAheadCountChangedEvent(order.getId(), order.getStoreId(), order.getPlacedAt()));
         return new Result(order, refund);
