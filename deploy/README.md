@@ -135,7 +135,7 @@ echo '*/5 * * * * root /opt/ormo/Backend/deploy/healthcheck.sh >> /var/log/ormo-
 | `/ormo/dev/APNS_TOPIC` | 앱 번들 ID |
 | `/ormo/dev/APNS_PRIVATE_KEY` | `.p8` 파일 내용 그대로. **SecureString**으로 넣는다 |
 
-네 값 중 하나라도 비면 `APNS_ENABLED=true`여도 끈 채로 올리고 배포 로그에 경고를 남긴다.
+네 값 중 하나라도 비거나 키가 올바른 `.p8`(P-256)이 아니면 `APNS_ENABLED=true`여도 끈 채로 올리고 배포 로그에 경고를 남긴다. 잘못된 값으로 서버가 뜨지 못하면 자동 복구도 같은 설정을 쓰기 때문이다. `True`처럼 대문자로 넣어도 켜진 것으로 본다.
 
 ## 로그와 접속기록
 

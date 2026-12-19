@@ -59,10 +59,20 @@ main() {
   APNS_TOPIC=$(opt APNS_TOPIC "")
   # .p8 내용 그대로 넣어도 된다 — 머리말 줄과 줄바꿈을 떼고 한 줄로 만든다.
   APNS_PRIVATE_KEY=$(opt APNS_PRIVATE_KEY "" | sed '/-----/d' | tr -d ' \t\r\n')
-  APNS_ENABLED=$(opt APNS_ENABLED false)
+  # 서버는 True · TRUE도 켜진 것으로 본다. 소문자로 맞춰서 검사하고, true가 아니면 끈다.
+  APNS_ENABLED=$(opt APNS_ENABLED false | tr '[:upper:]' '[:lower:]' | tr -d ' \t\r\n')
+  [ "$APNS_ENABLED" = true ] || APNS_ENABLED=false
   if [ "$APNS_ENABLED" = true ] && { [ -z "$APNS_KEY_ID" ] || [ -z "$APNS_TEAM_ID" ] || [ -z "$APNS_TOPIC" ] || [ -z "$APNS_PRIVATE_KEY" ]; }; then
     echo "[deploy] APNS_ENABLED=true 인데 APNS_KEY_ID · APNS_TEAM_ID · APNS_TOPIC · APNS_PRIVATE_KEY 중 빈 값이 있다. APNs를 끈 채로 올린다." >&2
     APNS_ENABLED=false
+  fi
+  # 잘린 키나 다른 종류의 키(RSA 등)면 서버가 뜨지 못한다. 자동 복구도 같은 .env를 쓰므로 여기서 걸러 낸다.
+  if [ "$APNS_ENABLED" = true ]; then
+    KEY_INFO=$(printf '%s' "$APNS_PRIVATE_KEY" | base64 -d 2>/dev/null | openssl pkey -inform DER -text -noout 2>/dev/null || true)
+    if [[ "$KEY_INFO" != *prime256v1* ]]; then
+      echo "[deploy] APNS_PRIVATE_KEY 가 올바른 .p8 키가 아니다. APNs를 끈 채로 올린다." >&2
+      APNS_ENABLED=false
+    fi
   fi
 
   umask 077
