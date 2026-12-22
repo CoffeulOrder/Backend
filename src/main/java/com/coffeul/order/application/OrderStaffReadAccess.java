@@ -27,6 +27,18 @@ public class OrderStaffReadAccess {
                 || (staff.role() != AuthUser.Role.STAFF && staff.role() != AuthUser.Role.OWNER)) {
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }
+        requireCurrentAccount(staff);
+    }
+
+    public void requireActiveRefundOperator(AuthUser user) {
+        if (user.type() == AuthUser.SubjectType.STAFF && user.role() == AuthUser.Role.ADMIN) {
+            requireCurrentAccount(user);
+        } else {
+            requireActiveStaff(user);
+        }
+    }
+
+    private void requireCurrentAccount(AuthUser staff) {
         staffAccounts.findById(staff.id())
                 .filter(account -> account.active() && account.role().equals(staff.role().name())
                         && Objects.equals(account.merchantId(), staff.merchantId()))

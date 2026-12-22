@@ -8,6 +8,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -36,6 +37,9 @@ public class OrderStaffRefundController {
                           @NotBlank @Size(max = 200) String reason,
                           @Size(max = 200) String customerMemo) { }
 
+    public record CancelRequest(@NotBlank @Size(max = 200) String reason,
+                                @Size(max = 200) String customerMemo) { }
+
     public static class AmountDeserializer extends JsonDeserializer<Integer> {
         @Override
         public Integer deserialize(JsonParser parser, DeserializationContext context) throws IOException {
@@ -60,7 +64,25 @@ public class OrderStaffRefundController {
     public ResponseEntity<ApiResponse<Response>> refund(AuthUser staff, @PathVariable Long orderId,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @Valid @RequestBody Request request) {
-        var result = service.request(staff, orderId, request.amount(), request.reason(), request.customerMemo(), key);
+        return refundResponse(orderId, service.request(staff, orderId, request.amount(), request.reason(),
+                request.customerMemo(), key));
+    }
+
+    @GetMapping("/api/v1/admin/orders/{orderId}/cancel")
+    public ApiResponse<Summary> checkAdminCancellation(@Parameter(hidden = true) AuthUser operator,
+                                                       @PathVariable Long orderId) {
+        return ApiResponse.success("취소 가능 여부를 확인했어요.", summary(service.inspectForAdminWeb(operator, orderId)));
+    }
+
+    @PostMapping("/api/v1/admin/orders/{orderId}/cancel")
+    public ResponseEntity<ApiResponse<Response>> cancelFromAdminWeb(@Parameter(hidden = true) AuthUser operator,
+            @PathVariable Long orderId, @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @Valid @RequestBody CancelRequest request) {
+        return refundResponse(orderId, service.cancelForAdminWeb(operator, orderId, request.reason(),
+                request.customerMemo(), key));
+    }
+
+    private ResponseEntity<ApiResponse<Response>> refundResponse(Long orderId, OrderStaffRefundService.Result result) {
         var refund = result.refund();
         HttpStatus status = "REQUESTED".equals(refund.refundStatus()) ? HttpStatus.ACCEPTED : HttpStatus.OK;
         String message = switch (refund.refundStatus()) {
