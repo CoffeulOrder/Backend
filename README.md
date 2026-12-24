@@ -89,7 +89,8 @@ SOURCE db/seed/menu-seed.sql;
 
 ## 학교 데이터
 
-`V2__seed_eulji_school.sql` — 을지대학교 성남캠퍼스 + 이메일 도메인 `g.eulji.ac.kr`.
+`V2__seed_eulji_school.sql` — 을지대학교 성남캠퍼스 + 학생 이메일 도메인 `g.eulji.ac.kr`.
+`V23__add_eulji_staff_email_domain.sql` — 교직원 이메일 도메인 `eulji.ac.kr`.
 
 `school_email_domain`에 행이 없으면 REQ-EV-001이 **모든 가입을 EV001로 막아서** 서버가 회원을 하나도 못 받는다.
 통합 테스트는 각자 도메인을 심어서 통과하므로, 진짜 도메인이 동작하는지는 `SchoolSeedIntegrationTest`에서만 확인된다.
