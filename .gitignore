@@ -14,3 +14,4 @@ target/
 
 # 로그
 *.log
+deploy/google/
